@@ -183,6 +183,7 @@ function fmtDate(s){ if(!s) return ""; const d=new Date(s+"T00:00:00"); if(isNaN
 function fmtTime(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return ""; return (d.getMonth()+1)+"/"+d.getDate()+" "+pad(d.getHours())+":"+pad(d.getMinutes()); }
 function addDays(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
 function endOfWeek(){ const d=new Date(); const add = (7 - d.getDay()) % 7; return addDays(add); } // 日曜まで
+function thisFriday(){ const w=new Date().getDay(); return addDays(w>=1&&w<=5 ? 5-w : 0); } // 「今週中」＝今週の金曜（土日に押したときは今日）
 function nowIso(){ return new Date().toISOString(); }
 function member(key){ return S.roster.find(m=>m.key===key) || {key, name:key||"未設定", full:key||"未設定", role:"", slack:""}; }
 function nm(key){ return member(key).name; }
@@ -1253,7 +1254,7 @@ async function moveCard(id, key){
     if(val==="over"){ toast("「期限切れ」には動かせません"); return; }
     if(val==="closed"){ if(isOpen(t)){ await setStatus(t,"done"); toast("完了にしました"); } return; }
     if(val==="today") nd=today;
-    if(val==="week"){ const e=endOfWeek(), nb=nextBizDay(today); nd=(t.due>today && t.due<=e)?t.due:(nb<=e?nb:e); }
+    if(val==="week"){ const e=endOfWeek(); nd=(t.due>today && t.due<=e)?t.due:thisFriday(); }
     if(val==="later"){ const mon=addDaysTo(endOfWeek(),1); nd=t.due>endOfWeek()?t.due:mon; }
     if(val==="none") nd="";
     if(nd===null || nd===(t.due||"")) return;
@@ -1310,7 +1311,7 @@ function drawForm(){
 }
 function drawFormInner(){
   const today=todayStr();
-  const quick=[["今日",today],["明日",addDays(1)],["今週中",endOfWeek()],["なし",""]];
+  const quick=[["今日",today],["明日",addDays(1)],["今週中",thisFriday()],["なし",""]];
   $("#layer").innerHTML='<div class="scrim" data-scrim="1"><div class="drawer" role="dialog" aria-modal="true" aria-label="タスクの作成" data-drawer="form">'+
   '<header><h2>'+(F.id?(F.fromDraft?"振り分け待ちのタスクを登録":"タスクを編集"):"新しいタスク")+'<small>頼みたい相手を選ぶと、作成したときにSlackで知らせます。</small></h2><button class="x" type="button" data-act="close" aria-label="閉じる">×</button></header>'+
   '<div class="body">'+
