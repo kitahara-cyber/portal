@@ -104,6 +104,19 @@ function nav() {
   </nav>`;
 }
 
+const staffNames = () => DATA.members.concat(DATA.deals.map(d => d.owner)).filter((x, i, a) => x && x !== '未設定' && a.indexOf(x) === i);
+function ownerSelect(d) {
+  const names = staffNames();
+  return `<select data-chg="downer" data-id="${d.id}" aria-label="担当">${d.owner === '未設定' ? '<option value="" selected>未設定</option>' : ''}${names.map(n => `<option ${d.owner === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+}
+function unassignedSection() {
+  const l = DATA.deals.filter(d => isOpen(d) && d.owner === '未設定');
+  if (!l.length) return '';
+  return `<section class="sec"><div class="sec-h"><h2>担当が決まっていない案件 ${l.length}件</h2><p>担当を選ぶとスプシの「担当」列に入り、その人の「今日やること」に出ます。</p></div>
+    ${l.slice(0, 8).map(d => `<div class="row">${rk(d.rank, d.yomi)}<div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button><div class="small">商談日 ${md(d.date) || '不明'}${d.na ? ' ・ ' + esc(d.na) : ''}</div></div>
+      ${me().name ? `<button type="button" class="btn p" data-act="take" data-id="${d.id}">自分が担当</button>` : ''}<label class="small" style="display:flex;align-items:center;gap:6px">担当${ownerSelect(d)}</label></div>`).join('')}
+    ${l.length > 8 ? `<div class="small" style="margin-top:8px">ほか ${l.length - 8}件は見込みボードの「全員」で確認できます。</div>` : ''}</section>`;
+}
 function inboxList() { return (DATA.inbox || []).filter(m => { const d = find(m.dealId); return me().admin && who() !== me().name ? (!d || mineOf(d)) : m.mine; }); }
 function inboxRow(m) {
   return `<div class="row"><div class="grow"><button type="button" class="link" data-act="open" data-id="${m.dealId}">${esc(m.company)}</button>
@@ -123,7 +136,7 @@ function viewInbox() {
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">${esc(who() || '全員')}</div><h1>受信（お客様の返信）</h1></div>
       <div class="tools"><button type="button" class="btn" data-act="sync" ${S.syncing ? 'disabled' : ''}>${S.syncing ? '確認中…' : '今すぐ取り込む'}</button></div></div>
-    <p class="na">自分の Gmail の受信トレイ（直近7日）から、案件の会社のアドレス・ドメインから来たメールを拾っています。「次回アクションにする」で、その案件の次回アクションが「返信に対応」（今日）になります。</p>
+    <p class="na">自分の Gmail の受信トレイ（直近7日）から、案件の会社のアドレス・ドメインから来たメールを拾っています。Gmail で返信したもの・このボードからその会社にメールを送ったものは、自動で「対応済み」になります。「次回アクションにする」で、その案件の次回アクションが「返信に対応」（今日）になります。</p>
     <section class="sec">${l.map(inboxRow).join('') || '<div class="empty">未対応の返信はありません。</div>'}</section>
   </div>`;
 }
@@ -168,6 +181,7 @@ function viewToday() {
     ${noticeSection()}
     ${inboxSection()}
     ${proposalSection(mine.map(d => d.id))}
+    ${unassignedSection()}
     <div class="kpis">
       <div class="kpi"><div class="k">期限切れ</div><div class="v" style="color:var(--red)">${over}</div></div>
       <div class="kpi"><div class="k">今日が期限</div><div class="v">${due.length - over}</div></div>
@@ -219,7 +233,8 @@ function viewDetail() {
     <div class="head" style="align-items:center;justify-content:flex-start">
       <h1 style="margin:0">${esc(d.company)}</h1>
       <label class="small" style="display:flex;align-items:center;gap:6px">ヨミ<select data-chg="rank" data-id="${d.id}">${YOMI.map(([y, r]) => `<option value="${y}" ${d.rank === r ? 'selected' : ''}>${y}</option>`).join('')}${YOMI.some(([, r]) => r === d.rank) ? '' : `<option value="" selected>${esc(d.yomi)}</option>`}</select></label>
-      <span class="small">担当：${esc(d.owner)} ・ 商談日：${md(d.date) || '不明'} ・ スプシ ${d.id} 行目</span>
+      <label class="small" style="display:flex;align-items:center;gap:6px">担当${ownerSelect(d)}</label>${d.ownerSet || d.owner === '未設定' ? '' : '<span class="small amber">推定（スプシの担当は空）</span>'}
+      <span class="small">商談日：${md(d.date) || '不明'} ・ スプシ ${d.id} 行目</span>
     </div>
     <div class="split">
       <div style="flex:999 1 420px;min-width:0;display:flex;flex-direction:column;gap:18px">
@@ -496,6 +511,7 @@ document.addEventListener('click', e => {
     case 'sem': S.semFilter = t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
     case 'sync': syncNow(true); return;
+    case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
     case 'in-next': act({ op: 'inbox', id: t.dataset.n, action: 'next' }, '次回アクションを「返信に対応」（今日）にしました。スプシにも入りました'); return;
     case 'in-done': act({ op: 'inbox', id: t.dataset.n, action: 'done' }, '対応済みにしました'); return;
   }
@@ -506,6 +522,7 @@ document.addEventListener('change', e => {
   if (!k) return;
   const d = t.dataset.id ? find(+t.dataset.id) : null;
   if (k === 'owner') { S.ownerFilter = t.value; render(); }
+  if (k === 'downer') { const dd = find(+t.dataset.id); if (t.value && dd) act(dealReq(dd, { owner: t.value }), `担当を ${t.value} にしました。スプシにも入りました`); return; }
   if (k === 'viewas') { S.viewAs = t.value; S.ownerFilter = 'me'; render(); }
   if (k === 'due') { S.editDue = null; act(dealReq(d, { due: t.value }), `期限を ${md(t.value)} にしました`); }
   if (k === 'rank' && t.value) act(dealReq(d, { yomi: t.value }), `ヨミを「${t.value}」にしました。スプシにも入りました`);

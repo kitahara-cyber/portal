@@ -115,6 +115,31 @@ function semKey_(t) {
 }
 function staff_(x) { return String(x || '').trim().replace('金崎', '金﨑'); }
 function normCo_(x) { return String(x || '').replace(/(株式会社|合同会社|有限会社|医療法人社団|\s|　)/g, '').toLowerCase(); }
+/** 担当の推定：セミナー申込の「アポ獲得担当」→ 次回アクション・理由の文に出てくる名前 */
+function guessOwner_(co, txt, ownerBy) { return ownerBy[normCo_(co)] || (/金[崎﨑]/.test(txt) ? '金﨑' : (/小口/.test(txt) ? '小口' : '')); }
+function ownerMap_() {
+  const sem = table_(SH.seminar), m = {};
+  sem.v.slice(sem.head + 1).forEach(r => { const st = staff_(sem.get(r, 'アポ獲得担当')); if (st) m[normCo_(sem.get(r, '会社名'))] = st; });
+  return m;
+}
+/** 「担当」列の空欄を、今の推定で埋める（入っている欄は触らない）。setup から呼ぶ。エディタで単独でも実行できる */
+function fillOwners() {
+  return lock_(() => {
+    const t = table_(SH.deals), by = ownerMap_();
+    if (!('担当' in t.col)) throw new Error('「担当」列がありません。先に setup を実行してください');
+    const c = t.col['担当'], rng = t.sh.getRange(t.head + 2, c + 1, Math.max(1, t.v.length - t.head - 1), 1), vals = rng.getValues();
+    let n = 0;
+    t.v.slice(t.head + 1).forEach((r, i) => {
+      const co = t.get(r, '社名').trim();
+      if (!co || String(vals[i][0] || '').trim()) return;
+      const g = guessOwner_(co, t.get(r, '次回アクション内容') + t.get(r, '理由'), by);
+      if (g) { vals[i][0] = g; n++; }
+    });
+    rng.setValues(vals);
+    Logger.log('担当を ' + n + ' 件埋めました（推定できない行は空のまま）');
+    return n;
+  });
+}
 function clip_(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n) + '…' : s; }
 /** 見出しの行を探して、見出し名 → 列番号（0始まり）の表を返す */
 function table_(name, headName) {
@@ -189,13 +214,13 @@ function load_(email) {
   });
   const byRow = {};
   logs.forEach(l => { if (l.row) (byRow[l.row] = byRow[l.row] || []).push(l); });
-  const out = { today: today, me: me, members: members_().map(m => m.name), deals: [] };
+  const out = { today: today, me: me, members: members_().map(m => m.name), deals: [], ownerCol: '担当' in deals.col };
   deals.v.slice(deals.head + 1).forEach((r, i) => {
     const row = deals.head + 2 + i, co = deals.get(r, '社名').trim();
     if (!co) return;
     const yomi = deals.get(r, 'ヨミ').trim(), nextRaw = deals.get(r, '次回アクション日').replace(/\n/g, ' ').trim(), due = isoOf_(nextRaw, today.slice(0, 4));
     const txt = deals.get(r, '次回アクション内容') + deals.get(r, '理由');
-    const owner = staff_(deals.get(r, '担当')) || ownerBy[normCo_(co)] || (/金[崎﨑]/.test(txt) ? '金﨑' : (/小口/.test(txt) ? '小口' : '未設定'));
+    const set = staff_(deals.get(r, '担当')), owner = set || guessOwner_(co, txt, ownerBy) || '未設定';
     const lg = (byRow[row] || []).filter(l => l.company === co);
     const date = isoOf_(deals.get(r, '商談日'), today.slice(0, 4));
     const sentThanks = lg.some(l => l.type === 'mail' && l.extra.kind === 'thanks');
@@ -205,7 +230,7 @@ function load_(email) {
       due: due, dueRaw: nextRaw.replace(/(?:\d{4}\/)?\d{1,2}[\/月]\d{1,2}日?/, '').trim() ? nextRaw : '',
       na: clip_(deals.get(r, '次回アクション内容'), 200), memo: clip_(deals.get(r, '理由'), 200), job: clip_(deals.get(r, '仕事内容'), 40),
       size: deals.get(r, '社員数').trim(), pref: deals.get(r, '都道府県').trim(),
-      minutes: !!deals.get(r, '商談議事録').trim(), kickoff: !!deals.get(r, 'キックオフ議事録').trim(), owner: owner,
+      minutes: !!deals.get(r, '商談議事録').trim(), kickoff: !!deals.get(r, 'キックオフ議事録').trim(), owner: owner, ownerSet: !!set,
       email: mailBy[normCo_(co)] || '',
       thanks: sentThanks ? 'sent' : (date && date >= addDays_(today, -2) && deals.get(r, '商談議事録').trim() ? 'draft' : 'none'),
       events: lg.filter(l => ['mail', 'event', 'bounce', 'minutes', 'inbox'].indexOf(l.type) >= 0).reverse().map(l => ({ d: l.at.slice(0, 10), t: l.extra.title || l.type, s: l.text, src: l.extra.src || 'ボード', url: l.extra.url || '' })),
@@ -321,7 +346,11 @@ function updateDeal_(email, req) {
       return { ok: true, due: due, auto: !req.due };
     }
     if (req.due != null && req.na == null) setCell_(t, row, '次回アクション日', slash_(req.due));
-    if (req.owner != null && '担当' in t.col) setCell_(t, row, '担当', String(req.owner));
+    if (req.owner != null) {
+      const old = staff_(t.get(t.v[row - 1], '担当')), nw = staff_(req.owner).slice(0, 20);
+      setCell_(t, row, '担当', nw);
+      logAdd_('event', row, req.company, (old || '未設定') + ' → ' + (nw || '未設定'), '', email, '', { title: '担当を変更', src: 'ボード' });
+    }
     return { ok: true, by: me.name };
   });
 }
@@ -416,6 +445,7 @@ function sendMail_(email, req) {
     return { ok: false, bounce: id };
   }
   GmailApp.sendEmail(to, subject, body);
+  logs_().filter(l => l.type === 'inbox' && l.status === 'open' && l.row === row && l.company === req.company).forEach(l => logSet_(l.id, 'status', 'done'));
   logAdd_('mail', row, req.company, subject, '', email, '', { to: to, subject: subject, kind: req.kind || 'follow', title: req.kind === 'thanks' ? 'お礼メールを送信' : '追いかけメールを送信', src: 'Gmail' });
   if (req.next) updateDeal_(email, { row: row, company: req.company, na: '返信の確認', due: addBiz_(today_(), 3) });
   return { ok: true };
@@ -557,10 +587,29 @@ function syncInbox_(email, logs, byKey, sem) {
     const body = String(m.getPlainBody() || '').split(/\n(?:>|-----|On .+wrote:|20\d\d[\/年].+(?:書きました|wrote))/)[0];
     logAdd_('inbox', deal.row, deal.company, String(m.getSubject() || '（件名なし）').slice(0, 200), '', email, 'open', {
       from: from.slice(0, 120), snippet: clip_(body, 220), date: Utilities.formatDate(m.getDate(), TZ, "yyyy-MM-dd'T'HH:mm"),
-      url: 'https://mail.google.com/mail/u/0/#inbox/' + th.getId(), title: '返信を受信', src: 'Gmail' });
+      url: 'https://mail.google.com/mail/u/0/#inbox/' + th.getId(), threadId: th.getId(), at: m.getDate().getTime(), title: '返信を受信', src: 'Gmail' });
     n++;
   }));
   up.setProperty('inboxSeen', JSON.stringify(seen.slice(-400)));
+  closeReplied_(email);
+  return n;
+}
+/** 受信した返信のうち、本人がそのあと同じスレッドで返信しているものを「対応済み」にする */
+function closeReplied_(email) {
+  const open = logs_().filter(l => l.type === 'inbox' && l.status === 'open' && l.by === email);
+  let n = 0;
+  open.slice(-60).forEach(l => {
+    const tid = l.extra.threadId || String(l.extra.url || '').split('/').pop();
+    if (!tid) return;
+    let th; try { th = GmailApp.getThreadById(tid); } catch (e) { return; }
+    if (!th) return;
+    const since = Number(l.extra.at) || new Date(l.at).getTime();
+    const mine = th.getMessages().find(m => m.getDate().getTime() > since && String(m.getFrom()).toLowerCase().indexOf(email) >= 0);
+    if (!mine) return;
+    logSet_(l.id, 'status', 'done');
+    logAdd_('event', l.row, l.company, '「' + l.text + '」に返信しました', '', email, '', { title: '返信済み（Gmail）', src: 'Gmail', url: l.extra.url || '' });
+    n++;
+  });
   return n;
 }
 /** 受信した返信：次回アクションにする / 対応済みにする */
@@ -634,6 +683,7 @@ function setup() {
     return key + '：右端（' + c + '列目）に足しました';
   };
   Logger.log(add(SH.deals, '社名', '担当'));
+  fillOwners();
   Logger.log(add(SH.seminar, 'タイムスタンプ', 'アポ獲得日'));
   logSheet_();
   GmailApp.getAliases();
