@@ -227,7 +227,7 @@ function unassignedSection() {
 function inboxList() { return (DATA.inbox || []).filter(m => { const d = find(m.dealId); return me().admin && who() !== me().name ? (!d || mineOf(d)) : m.mine; }); }
 function inboxRow(m) {
   return `<div class="row"><div class="grow"><button type="button" class="link" data-act="open" data-id="${m.dealId}">${esc(m.company)}</button>
-      <span class="small">　${md(m.at)} ${esc(m.at.slice(11, 16))} ・ ${esc(m.from)}</span>
+      <span class="small">　${md(m.at)} ${esc(m.at.slice(11, 16))} ・ ${esc(m.from)}${m.mine ? '' : ` ・ <b>${esc(m.owner)}さんの Gmail</b>（返信済みかどうかは本人が開いたときに確認）`}</span>
       <div class="na"><b>${esc(m.subject)}</b>${m.snippet ? `<br>${esc(m.snippet)}` : ''}</div></div>
       ${m.url ? `<a class="btn" href="${esc(m.url)}" target="_blank" rel="noopener">Gmailで開く</a>` : ''}
       <button type="button" class="btn p" data-act="in-next" data-n="${esc(m.id)}">次回アクションにする</button>

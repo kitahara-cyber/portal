@@ -284,7 +284,7 @@ function load_(email) {
   const fresh = logs_();
   out.proposals = fresh.filter(l => l.type === 'proposal' && l.status === 'open').map(l => ({ id: l.id, dealId: l.row, company: l.company, text: l.text, due: l.due }));
   out.inbox = fresh.filter(l => l.type === 'inbox' && l.status === 'open' && (l.by === email || me.admin)).reverse().slice(0, 100)
-    .map(l => ({ id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, snippet: l.extra.snippet || '', url: l.extra.url || '', mine: l.by === email }));
+    .map(l => ({ id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, snippet: l.extra.snippet || '', url: l.extra.url || '', mine: l.by === email, owner: (members_().find(m => String(m.email || '').toLowerCase() === l.by) || {}).name || l.by.split('@')[0] }));
   out.sync = { at: Number(PropertiesService.getUserProperties().getProperty('syncAt') || 0), drive: !!PropertiesService.getUserProperties().getProperty('driveOk') };
   out.notices = fresh.filter(l => l.type === 'bounce' && l.status !== 'done' && l.by === email).map(l => ({ id: l.id, dealId: l.row, company: l.company, to: l.extra.to || '', subject: l.extra.subject || '' }));
   return out;
@@ -577,34 +577,53 @@ function syncInbox_(email, logs, byKey, sem) {
   logs.filter(l => l.type === 'mail' && l.extra.to).forEach(l => put(l.extra.to, l.company));
   if (!Object.keys(addr).length) return 0;
   const seen = JSON.parse(up.getProperty('inboxSeen') || '[]');
+  const since = Date.now() - 14 * 864e5;
+  const isMine = m => String(m.getFrom()).toLowerCase().indexOf(email) >= 0;
   let n = 0;
-  GmailApp.search('in:inbox newer_than:7d -from:me -from:writeup.co.jp -from:(mailer-daemon OR postmaster)', 0, 50).forEach(th => th.getMessages().forEach(m => {
-    const id = m.getId(); if (seen.indexOf(id) >= 0) return;
-    seen.push(id);
-    const from = String(m.getFrom()), em = ((from.match(/<([^>]+)>/) || [])[1] || from).trim().toLowerCase();
-    const deal = addr[em] || dom[em.split('@')[1] || ''];
-    if (!deal) return;
-    const body = String(m.getPlainBody() || '').split(/\n(?:>|-----|On .+wrote:|20\d\d[\/年].+(?:書きました|wrote))/)[0];
-    logAdd_('inbox', deal.row, deal.company, String(m.getSubject() || '（件名なし）').slice(0, 200), '', email, 'open', {
-      from: from.slice(0, 120), snippet: clip_(body, 220), date: Utilities.formatDate(m.getDate(), TZ, "yyyy-MM-dd'T'HH:mm"),
-      url: 'https://mail.google.com/mail/u/0/#inbox/' + th.getId(), threadId: th.getId(), at: m.getDate().getTime(), title: '返信を受信', src: 'Gmail' });
+  // スレッドごとに見る：本人が最後に送ったあとに届いた、案件の会社からのメールのうち「いちばん新しい1通」だけを記録する。
+  // 本人がもう返信しているスレッドや、14日より前のメールは記録しない（スレッドの古いメールまで拾わない）。
+  GmailApp.search('in:inbox newer_than:7d -from:me -from:writeup.co.jp -from:(mailer-daemon OR postmaster)', 0, 50).forEach(th => {
+    const ms = th.getMessages();
+    const myLast = Math.max(0, ...ms.filter(isMine).map(m => m.getDate().getTime()));
+    let pick = null, deal = null;
+    ms.forEach(m => {
+      const id = m.getId(); if (seen.indexOf(id) >= 0) return;
+      seen.push(id);
+      const t = m.getDate().getTime();
+      if (isMine(m) || t <= myLast || t < since) return;
+      const from = String(m.getFrom()), em = ((from.match(/<([^>]+)>/) || [])[1] || from).trim().toLowerCase();
+      const d = addr[em] || dom[em.split('@')[1] || ''];
+      if (d && (!pick || t > pick.getDate().getTime())) { pick = m; deal = d; }
+    });
+    if (!pick) return;
+    const from = String(pick.getFrom());
+    const body = String(pick.getPlainBody() || '').split(/\n(?:>|-----|On .+wrote:|20\d\d[\/年].+(?:書きました|wrote))/)[0];
+    logAdd_('inbox', deal.row, deal.company, String(pick.getSubject() || '（件名なし）').slice(0, 200), '', email, 'open', {
+      from: from.slice(0, 120), snippet: clip_(body, 220), date: Utilities.formatDate(pick.getDate(), TZ, "yyyy-MM-dd'T'HH:mm"),
+      url: 'https://mail.google.com/mail/u/0/#inbox/' + th.getId(), threadId: th.getId(), at: pick.getDate().getTime(), title: '返信を受信', src: 'Gmail' });
     n++;
-  }));
+  });
   up.setProperty('inboxSeen', JSON.stringify(seen.slice(-400)));
   closeReplied_(email);
   return n;
 }
-/** 受信した返信のうち、本人がそのあと同じスレッドで返信しているものを「対応済み」にする */
+/** 受信した返信の整理（本人の分だけ。本人の Gmail を見る）
+ *  ① 同じスレッドで未対応が複数あれば、いちばん新しい1通だけ残す
+ *  ② そのメールより後に、本人が同じスレッドで送っていれば「対応済み」にする */
 function closeReplied_(email) {
+  const tidOf = l => l.extra.threadId || String(l.extra.url || '').split('/').pop();
+  const timeOf = l => Number(l.extra.at) || (l.extra.date ? new Date(l.extra.date + ':00+09:00').getTime() : 0) || new Date(l.at).getTime();
   const open = logs_().filter(l => l.type === 'inbox' && l.status === 'open' && l.by === email);
+  const latest = {};
+  open.forEach(l => { const k = tidOf(l); if (k && (!latest[k] || timeOf(l) > timeOf(latest[k]))) latest[k] = l; });
   let n = 0;
-  open.slice(-60).forEach(l => {
-    const tid = l.extra.threadId || String(l.extra.url || '').split('/').pop();
-    if (!tid) return;
+  open.forEach(l => { const k = tidOf(l); if (k && latest[k] !== l) { logSet_(l.id, 'status', 'merged'); n++; } });
+  Object.keys(latest).slice(-60).forEach(tid => {
+    const l = latest[tid];
     let th; try { th = GmailApp.getThreadById(tid); } catch (e) { return; }
     if (!th) return;
-    const since = Number(l.extra.at) || new Date(l.at).getTime();
-    const mine = th.getMessages().find(m => m.getDate().getTime() > since && String(m.getFrom()).toLowerCase().indexOf(email) >= 0);
+    const t0 = timeOf(l);
+    const mine = th.getMessages().find(m => m.getDate().getTime() > t0 && String(m.getFrom()).toLowerCase().indexOf(email) >= 0);
     if (!mine) return;
     logSet_(l.id, 'status', 'done');
     logAdd_('event', l.row, l.company, '「' + l.text + '」に返信しました', '', email, '', { title: '返信済み（Gmail）', src: 'Gmail', url: l.extra.url || '' });
