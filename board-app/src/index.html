@@ -388,6 +388,19 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .rmtitle:hover{text-decoration:underline}.rmmeta{color:var(--mute);font-size:11.5px;margin-top:2px}
 .rmrow .btn.small{background:transparent}.rmall{margin:10px 0 4px}
 @media (max-width:700px){.rmrow{flex-wrap:wrap}.rmbody{flex-basis:100%}}
+.pfgrp{margin:18px 0}.pfgrp h2{font-size:15px;margin:0 0 10px}
+.pfgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.pfcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.pfcard header{display:flex;align-items:center;gap:8px}.pfcard h3{margin:0;font-size:15px}
+.pfinfo{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}.pfinfo dt{color:var(--mute);font-weight:700;white-space:nowrap}.pfinfo dd{margin:0;min-width:0}
+.pfnums{display:flex;flex-wrap:wrap;gap:14px;font-size:12px;color:var(--mute)}.pfnums b{font-size:16px;color:var(--ink);margin-right:3px}
+.pfbar{height:6px;border-radius:3px;background:var(--muted-bg);overflow:hidden}.pfbar i{display:block;height:100%;background:var(--accent)}
+.pfact{display:flex;gap:6px;flex-wrap:wrap}
+.pfform{display:grid;gap:8px;font-size:13px}.pfform>label{display:grid;gap:3px;font-weight:700;color:var(--mute)}
+.pfform textarea,.pfform input:not([type=checkbox]),.pfform select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
+.pfform fieldset{border:1px solid var(--line);border-radius:6px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 12px;margin:0}.pfform legend{font-weight:700;color:var(--mute);padding:0 4px}
+.pfck{display:flex;align-items:center;gap:4px;color:var(--ink)}
+.pfdone summary{cursor:pointer;font-size:12px;color:var(--mute)}.pfdrow{padding:2px 0}
 </style>
 </head>
 <body>
@@ -525,6 +538,7 @@ async function boot(){
     if(d && Array.isArray(d.members) && d.members.length){ S.roster=d.members.map(m=>({...m})); }
     renderSide(); render();
   }, ()=>{});
+  db.doc("config/portfolio").onSnapshot(snap=>{ S.portfolio=snap.exists?snap.data():null; if(S.view==="portfolio") render(); }, ()=>{});
   db.doc("config/minutes").onSnapshot(snap=>{ const d=snap.exists?snap.data():null; S.minutesCfg=(d&&Array.isArray(d.keywords))?d:{keywords:["CSMTG"]}; }, ()=>{});
   await resolveMe();
   const timer=setTimeout(()=>{ if(!S.loaded.tasks){ S.slow=true; render(); } },10000);
@@ -577,7 +591,7 @@ async function setMe(key){
 /* ============ ルーティング ============ */
 function routeFromHash(){
   const h=(location.hash||"").slice(1);
-  if(["tasks","remind","team","projects","forms","kouryu","calendar","mail","cspl","reports"].includes(h)) S.view=h;
+  if(["tasks","portfolio","remind","team","projects","forms","kouryu","calendar","mail","cspl","reports"].includes(h)) S.view=h;
   else if(h.startsWith("t-")){ S.view="tasks"; const id=h.slice(2); setTimeout(()=>openTask(id),0); }
 }
 function go(view){ S.view=view; try{ history.replaceState(null,"","#"+view); }catch(e){} closeSideMobile(); render(); renderSide(); if(view==="forms" && S.forms.state==="idle") loadForms(false); if(view==="kouryu" && S.kr.state==="idle") loadKouryu(false); if(view==="mail" && S.mail.state==="idle") loadMail(false); }
@@ -586,7 +600,7 @@ function go(view){ S.view=view; try{ history.replaceState(null,"","#"+view); }ca
 function renderSide(){
   const me=S.me?member(S.me):null;
   const rmN=S.reminds.filter(t=>isOpen(t)&&(t.assignees||[]).includes(S.me)).length;
-  const nav=[["tasks","タスク","依頼・対応・確認"],["remind","リマインド","Slackにも届くお知らせ"+(rmN?"（"+rmN+"件）":"")],["team","メンバー状況","全員の状況を一覧で"],["projects","プロジェクト","案件・施策ごとのまとまり"],["forms","フォームからの依頼","リスト・タスク依頼フォーム"],["kouryu","交流会","参加状況とフォロー"],["calendar","カレンダー","1日ごと・週ごとの予定"],["reports","週次報告","週初MTGの数字の推移"]].concat(window.__GAS?[["mail","未返信メール","自分のGmailから"+(S.mail.items.length?"（"+S.mail.items.length+"件）":"")]]:[]).concat(window.__GAS&&isLead(S.me)?[["cspl","CSの現在地","収支と黒字化の道筋（管理職）"]]:[]);
+  const nav=[["tasks","タスク","依頼・対応・確認"],...(S.me==="kitahara"?[["portfolio","プロジェクト進捗","北原さん専用"]]:[]),["remind","リマインド","Slackにも届くお知らせ"+(rmN?"（"+rmN+"件）":"")],["team","メンバー状況","全員の状況を一覧で"],["projects","プロジェクト","案件・施策ごとのまとまり"],["forms","フォームからの依頼","リスト・タスク依頼フォーム"],["kouryu","交流会","参加状況とフォロー"],["calendar","カレンダー","1日ごと・週ごとの予定"],["reports","週次報告","週初MTGの数字の推移"]].concat(window.__GAS?[["mail","未返信メール","自分のGmailから"+(S.mail.items.length?"（"+S.mail.items.length+"件）":"")]]:[]).concat(window.__GAS&&isLead(S.me)?[["cspl","CSの現在地","収支と黒字化の道筋（管理職）"]]:[]);
   $("#side").innerHTML =
     '<div class="brand"><div class="logo">CS</div><div><b>CSタスクボード</b><small>ライトアップ CSチーム</small></div></div>'+
     '<nav class="nav" aria-label="メイン">'+nav.map(n=>'<button type="button" data-go="'+n[0]+'"'+(S.view===n[0]?' aria-current="page"':'')+'><b>'+n[1]+'</b><span>'+n[2]+'</span></button>').join("")+'</nav>'+
@@ -699,6 +713,7 @@ function columns(list){
 
 /* ============ 描画 ============ */
 function render(){
+  if(S.view==="portfolio" && S.pfEdit && !S.pfForce && document.querySelector("#main .pfform")) return; // 状況の入力中は描き直さない
   const main=$("#main");
   const sx=main.querySelector(".board")?.scrollLeft||0;
   let html="";
@@ -707,6 +722,7 @@ function render(){
   else if(S.view==="cspl") html=viewCsPL();
   else if(S.view==="reports") html=viewReports();
   else if(S.view==="remind") html=viewRemind();
+  else if(S.view==="portfolio") html=viewPortfolio();
   else if(S.view==="forms") html=viewForms();
   else if(S.view==="kouryu") html=viewKouryu();
   else if(S.view==="calendar") html=viewCalendar();
@@ -1859,6 +1875,56 @@ async function rmDonePast(){
   let ok=0; for(const t of list){ if(await updateTask(t,{status:"done",doneAt:nowIso()},"リマインドを確認した（まとめて）")) ok++; }
   toast(ok+"件を確認済みにしました"+(ok<list.length?"（"+(list.length-ok)+"件は失敗）":""));
 }
+/* ============ プロジェクト進捗（北原さん専用） ============ */
+const PF_ST={"":["未記入","#8a8d93"],"good":["順調","#1d7448"],"warn":["注意","#9a6a00"],"late":["遅れ","#b8332a"],"stop":["止まっている","#6b6e74"],"done":["完了","#1e5aa6"]};
+const PF_DEFAULT={groups:[
+  {name:"白石さん関連",items:[{id:"tsunagaru",name:"つながる会",projects:["tsunagaru"]},{id:"yorisoi",name:"寄り添い",projects:["yorisoi"]},{id:"listtool",name:"リストツール",projects:["listtool"]}]},
+  {name:"小口さん関連",items:[{id:"csboard",name:"CSタスクボード",projects:["csboard"]},{id:"selcon",name:"セルコン全体タスクボード",projects:["selcon"]},{id:"minutesai",name:"議事録AI作成",projects:["minutes-ai"]}]}]};
+function pfData(){ return (S.portfolio && Array.isArray(S.portfolio.groups)) ? S.portfolio : PF_DEFAULT; }
+function viewPortfolio(){
+  if(S.me!=="kitahara") return topBar("プロジェクト進捗","")+'<div class="content"><div class="empty">このページは北原さん専用です。</div></div>';
+  const pf=pfData(), wk=addDays(-7);
+  let h=topBar("プロジェクト進捗","北原さん専用。白石さん・小口さんと進めているプロジェクトの、タスクと今の状況をまとめています。「状況を更新」で、状況・次の一手・山場の日を書けます。");
+  h+='<div class="content">';
+  pf.groups.forEach(g=>{ h+='<section class="pfgrp"><h2>'+esc(g.name)+'</h2><div class="pfgrid">'+(g.items||[]).map(it=>pfCard(it,wk)).join("")+'</div></section>'; });
+  return h+'</div>';
+}
+function pfCard(it,wk){
+  const ids=it.projects||[];
+  const all=S.allTasks.filter(t=>ids.includes(t.projectId));
+  const tasks=all.filter(t=>!isRemind(t)), rm=all.filter(t=>isRemind(t)&&isOpen(t)).length;
+  const open=tasks.filter(t=>isOpen(t)||t.status==="draft"), od=open.filter(isOverdue), done=tasks.filter(t=>t.status==="done");
+  const doneWk=done.filter(t=>String(t.doneAt||t.updatedAt||"").slice(0,10)>=wk);
+  const tot=open.length+done.length, pct=tot?Math.round(done.length/tot*100):0;
+  const st=PF_ST[it.status||""]||PF_ST[""], editing=S.pfEdit===it.id;
+  let c='<article class="pfcard"><header><h3>'+esc(it.name)+'</h3><span class="chip" style="background:'+st[1]+';color:#fff">'+st[0]+'</span><span class="spacer"></span>'+(it.updatedAt?'<span class="sub">更新 '+esc(fmtDate(String(it.updatedAt).slice(0,10)))+'</span>':'')+'</header>';
+  c+= editing ? pfForm(it) : '<dl class="pfinfo"><dt>今の状況</dt><dd>'+(it.summary?esc(it.summary).replace(/\n/g,"<br>"):'<span class="sub">未記入</span>')+'</dd><dt>次の一手</dt><dd>'+(it.next?esc(it.next):'<span class="sub">未記入</span>')+(it.milestone?' <span class="chip">山場 '+esc(fmtDate(it.milestone))+'</span>':'')+'</dd></dl>';
+  c+='<div class="pfnums"><span><b>'+open.length+'</b>未完了</span><span'+(od.length?' style="color:var(--danger)"':'')+'><b'+(od.length?' style="color:var(--danger)"':'')+'>'+od.length+'</b>期限切れ</span><span><b>'+doneWk.length+'</b>この1週間の完了</span><span><b>'+pct+'%</b>完了率</span></div><div class="pfbar" aria-hidden="true"><i style="width:'+pct+'%"></i></div>';
+  c+= open.length ? '<div class="prows">'+sortTasks(open).slice(0,8).map(projRow).join("")+'</div>'+(open.length>8?'<div class="sub">ほか '+(open.length-8)+'件（「ボードで開く」で全部見られます）</div>':'') : '<div class="empty" style="padding:10px">未完了のタスクはありません</div>';
+  if(doneWk.length) c+='<details class="pfdone"><summary>この1週間で完了したもの '+doneWk.length+'件</summary>'+doneWk.map(t=>'<div class="pfdrow"><button type="button" class="rmtitle" data-open="'+esc(t.id)+'">✓ '+esc(t.title)+'</button></div>').join("")+'</details>';
+  if(rm) c+='<div class="sub">このプロジェクトのリマインド '+rm+'件は「リマインド」に表示しています</div>';
+  if(!ids.some(id=>proj(id))) c+='<div class="sub">⚠ ボードのプロジェクトとつながっていません。「状況を更新」で選んでください。</div>';
+  c+='<div class="pfact">'+(editing?'':'<button class="btn small" type="button" data-act="pfEdit" data-id="'+esc(it.id)+'">状況を更新</button>')+'<button class="btn small" type="button" data-act="pfNew" data-id="'+esc(ids.find(id=>proj(id))||"")+'">＋ タスク</button>'+(ids.find(id=>proj(id))?'<button class="btn small" type="button" data-proj="'+esc(ids.find(id=>proj(id)))+'">ボードで開く</button>':'')+'</div>';
+  return c+'</article>';
+}
+function pfForm(it){
+  return '<div class="pfform">'+
+   '<label>状況<select id="pfSt">'+Object.entries(PF_ST).map(([k,v])=>'<option value="'+k+'"'+((it.status||"")===k?' selected':'')+'>'+v[0]+'</option>').join("")+'</select></label>'+
+   '<label>今の状況<textarea id="pfSum" rows="3">'+esc(it.summary||"")+'</textarea></label>'+
+   '<label>次の一手<input id="pfNext" value="'+esc(it.next||"")+'"></label>'+
+   '<label>山場の日<input id="pfMs" type="date" value="'+esc(it.milestone||"")+'"></label>'+
+   '<fieldset><legend>つなげるボードのプロジェクト</legend>'+S.projects.map(p=>'<label class="pfck"><input type="checkbox" class="pfPj" value="'+esc(p.id)+'"'+((it.projects||[]).includes(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join("")+'</fieldset>'+
+   '<div class="pfact"><button class="btn primary small" type="button" data-act="pfSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfCancel">やめる</button></div></div>';
+}
+function pfRender(){ S.pfForce=true; try{ render(); } finally { S.pfForce=false; } }
+async function pfSave(id){
+  const pf=JSON.parse(JSON.stringify(pfData())); let it=null;
+  pf.groups.forEach(g=>(g.items||[]).forEach(x=>{ if(x.id===id) it=x; }));
+  if(!it) return;
+  it.status=($("#pfSt")||{}).value||""; it.summary=($("#pfSum")||{}).value||""; it.next=($("#pfNext")||{}).value||""; it.milestone=($("#pfMs")||{}).value||"";
+  it.projects=[...document.querySelectorAll(".pfPj:checked")].map(x=>x.value); it.updatedAt=nowIso();
+  try{ await S.db.doc("config/portfolio").set({groups:pf.groups, updatedAt:nowIso(), updatedBy:S.me}); S.portfolio={groups:pf.groups}; S.pfEdit=null; toast("保存しました"); pfRender(); }catch(e){ writeFail(e); }
+}
 /* ============ プロジェクト ============ */
 let P=null;
 function openProject(p){
@@ -2534,6 +2600,10 @@ document.addEventListener("click", async e=>{
     case "wrSave": wrSave(); break;
     case "wrDel": wrDelete(); break;
     case "rmDone": rmDone(el.dataset.id); break;
+    case "pfEdit": S.pfEdit=el.dataset.id; pfRender(); break;
+    case "pfCancel": S.pfEdit=null; pfRender(); break;
+    case "pfSave": pfSave(el.dataset.id); break;
+    case "pfNew": { if(!S.me){ openWhoModal(); break; } const keep=S.project; S.project=el.dataset.id||""; openForm(null); S.project=keep; break; }
     case "rmTask": rmTask(el.dataset.id); break;
     case "rmDonePast": rmDonePast(); break;
     case "archiveProject": confirmBox("このプロジェクトをアーカイブしますか？（タスクは残ります）","アーカイブ", ()=>saveProject(true)); break;
