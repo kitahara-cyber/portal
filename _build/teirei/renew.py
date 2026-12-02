@@ -54,6 +54,15 @@ SRC = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'deck.py')).
 CSS = re.search(r"CSS = r'''(.*?)'''", SRC, re.S).group(1)
 JS = re.search(r"JS = r'''(.*?)'''", SRC, re.S).group(1)
 CSS += '''
+.rm{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:0;position:relative}
+.rm>li{position:relative;padding:0 18px 0 0;min-width:0}.rm>li+li{padding-left:18px;border-left:1px dashed var(--line)}
+.rm-h{display:flex;align-items:baseline;gap:8px;padding-bottom:10px;border-bottom:3px solid var(--ink)}.rm>li:last-child .rm-h{border-bottom-color:var(--accent)}
+.rm-h i{font-style:normal;font-family:var(--mono,monospace);font-size:12px;width:22px;height:22px;border-radius:50%;background:var(--ink);color:var(--bg);display:inline-grid;place-items:center;align-self:center}.rm>li:last-child .rm-h i{background:var(--accent);color:#fff}
+.rm-h b{font-size:20px}.rm-h span{font-size:12.5px;color:var(--mute);margin-left:auto}
+.rm-t{margin:12px 0 4px;font-size:15px;font-weight:700;color:var(--accent-ink)}
+.rm-n{display:flex;gap:18px;align-items:baseline;margin:2px 0 10px}.rm-n span{font-size:13px;color:var(--mute)}.rm-n b{font-size:clamp(34px,4.4vw,52px);font-weight:900;line-height:1.05;color:var(--ink);margin:0 3px;letter-spacing:-.02em}
+.rm ul{margin:0;padding-left:1.1em;font-size:13.5px;line-height:1.7;display:grid;gap:2px}.rm-k{margin:10px 0 0;font-size:13.5px;font-weight:700}.rm-k span{font-size:11px;font-weight:700;background:var(--ink);color:var(--bg);border-radius:4px;padding:1px 6px;margin-right:8px}
+@media (max-width:760px){.rm>li,.rm>li+li{padding:0 0 18px;border-left:0}}
 .nx-why{margin:4px 0 24px;font-size:16px;color:var(--mute);max-width:40em}
 .nx-flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);align-items:center;gap:18px}
 .nx-nd{border:1px solid var(--line);border-radius:18px;padding:20px 22px;background:var(--card)}.nx-nd span{display:block;font-size:13px;color:var(--mute)}
@@ -311,9 +320,22 @@ def add_m(d, n): y, m = divmod(d.month - 1 + n, 12); y += d.year; return datetim
 sch = S.get('schedule') or [[f'{meet.month}月{meet.day}日', '本日：今期の振り返りと次期のご提案'], [f'{end.month}月上旬', '次期の内容（リスト・トーク・体制・料金）のご判断'], [f'{end.month}月中旬', 'ご契約の更新手続き'], [f'{end.month}月下旬', '次期のリストとトークを準備（架電を止めずに切り替え）'],
        [f'{nxt.month}月{nxt.day}日', '次期スタート'], [f'{add_m(nxt, 1).month}月', '最初の定例：新しいリストの反応を確認'], [f'{add_m(nxt, 3).month}月', '3か月目の振り返り：目標に対する進み具合']]
 O = S.get('ops') or {}
-sl.append(sec('schedule', '09', '運用とスケジュール', '切れ目なく、次期に入るための段取り',
-    '<div class="two"><div class="panel"><h3 class="h3s">次期までの流れ</h3><ul class="tl">' + ''.join(f'<li><b>{E(d)}</b><span>{E(t)}</span></li>' for d, t in sch) + '</ul></div>' +
-    f'<div class="panel"><h3 class="h3s">運用の進め方</h3><ul><li><b>定例</b>{E(O.get("meeting") or "月1回。このポータルの着地プランを一緒に開き、次の打ち手を決めます")}</li><li><b>報告</b>{E(O.get("report") or "毎週の数字はポータルで自動更新。定例資料は前日にポータルへ")}</li><li><b>担当</b>{E(O.get("team") or (a.director + "（担当ディレクター）" if a.director else ""))}</li></ul></div></div>'))
+# ロードマップ：3か月・半年・1年ごとに「件数・受注」「施策」「KPI」（12/2 北原さん。スタートアップのロードマップのように）
+def clip(x, n=46): x = re.sub(r'<[^>]+>', '', str(x)); return x if len(x) <= n else x[:n - 1] + '…'
+rt = max(rate_now, rate_best)
+PH = [(min(3, NEXT_M), '勝ち筋を固める', (P.get('target') or [])[:1] + (P.get('talk') or [])[:1] or ['反応の良い層から先に電話する', '刺さった一言を冒頭に入れる'], f'アポ率 {pct(rt, 1)}'),
+      (min(6, NEXT_M), '広げる', (P.get('target') or [])[1:2] + (P.get('combo') or [])[:1] or ['反応の良い層の残りに集中する', '見込み・失注先に時期を変えて再アプローチ'], f'商談化率 {pct(max(mr, 0.27), 0)}'),
+      (NEXT_M, '受注を積み上げる', (P.get('team') or [])[:1] + (P.get('target') or [])[2:3] or ['受注までの流れを型にする', '次の1年の計画を一緒に立てる'], f'受注率 {pct(max(wr, 0.13), 0)}')]
+PH = [x for k, x in enumerate(PH) if k == 0 or x[0] > PH[k - 1][0]]
+RM = S.get('roadmap') or [dict(label=('最初の3か月' if m == 3 else '半年' if m == 6 else '1年' if m == 12 else f'{m}か月'), until=f'〜{add_m(nxt, m - 1).month}月', theme=th,
+                                apo=round(goal['apo'] * m / NEXT_M), won=round(goal['won'] * m / NEXT_M, 1 if goal['won'] * m / NEXT_M < 3 else None), actions=ac, kpi=kp) for m, th, ac, kp in PH]
+rm = ''.join(f'<li><div class="rm-h"><i>{k + 1}</i><b>{E(r.get("label", ""))}</b><span>{E(r.get("until", ""))}</span></div><p class="rm-t">{E(r.get("theme", ""))}</p>'
+             f'<div class="rm-n"><span>アポ<b>{r.get("apo", "—")}</b>件</span><span>受注<b>{r.get("won", "—")}</b>件</span></div>'
+             f'<ul>{"".join(f"<li>{E(clip(x))}</li>" for x in (r.get("actions") or [])[:2])}</ul><p class="rm-k"><span>KPI</span>{E(r.get("kpi", ""))}</p></li>' for k, r in enumerate(RM))
+sl.append(sec('schedule', '09', 'ロードマップ', S.get('schedule_title') or f'{"・".join(r.get("label", "") for r in RM)}で、<em class="hl">ここまで進めます</em>',
+    f'<ol class="rm">{rm}</ol><p class="tip">アポ・受注は次期スタートからの累計の目標です。</p>' +
+    '<details class="more" style="margin-top:14px"><summary>次期までの段取りと運用</summary><div class="two" style="margin-top:12px"><div class="panel"><h3 class="h3s">次期までの流れ</h3><ul class="tl">' + ''.join(f'<li><b>{E(d)}</b><span>{E(t)}</span></li>' for d, t in sch) + '</ul></div>' +
+    f'<div class="panel"><h3 class="h3s">運用の進め方</h3><ul><li><b>定例</b>{E(O.get("meeting") or "月1回。このポータルの着地プランを一緒に開き、次の打ち手を決めます")}</li><li><b>報告</b>{E(O.get("report") or "毎週の数字はポータルで自動更新。定例資料は前日にポータルへ")}</li><li><b>担当</b>{E(O.get("team") or (a.director + "（担当ディレクター）" if a.director else ""))}</li></ul></div></div></details>'))
 rows8 = ''.join(f'<li><b>{lb}</b>{E(PL[k])}</li>' for k, lb in [('name', 'プラン'), ('price', '料金'), ('discount', '継続割引・長期特典'), ('term', '契約期間'), ('renew', '更新の条件')] if PL.get(k))
 sl.append(sec('price', '10', '料金・契約条件', '次期のプランと料金',
     '<div class="two"><div class="panel"><h3 class="h3s">今期のご契約</h3><ul>' + (f'<li><b>月額</b>{yen(fee)}（税抜）</li>' if fee else '') + f'<li><b>契約期間</b>{ym(str(start))}〜{end.year}年{end.month}月{end.day}日</li></ul></div>' +
@@ -324,7 +346,7 @@ HIDE = set(S.get('hide') or [])  # 変更指示で「この章を外す」と言
 sl = [x for x in sl if not any(f'data-title="{h}"' in x for h in HIDE)]
 NAVI = {'review': '今期の結果を1枚にまとめました。', 'numbers': '月ごとと3か月ごとで、どこで伸びたかが分かります。', 'voices': 'お断りの理由が分かると、次期に直すところが決まります。',
         'learn': 'うまくいかなかった点と、そこから変えたことです。', 'target': '目標は今期の実績から逆算しています。', 'proposal': '次の1年で変えることを4つに分けました。', 'options': '御社の数字で、いちばん効くところを選びました。試算もご覧ください。', 'flex': '休止や縮小、スポットなど、続け方は選べます。',
-        'schedule': '架電を止めずに次期に入るための段取りです。', 'price': '次期のプランと料金です。'}
+        'schedule': '3か月・半年・1年の区切りで、目標とやることを置きました。', 'price': '次期のプランと料金です。'}
 NAVI.update(S.get('navi') or {})
 SAY = {k: [v, []] for k, v in NAVI.items()}
 

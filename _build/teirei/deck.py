@@ -50,7 +50,7 @@ issues = S.get('issues') or []
 if not issues:
     if gate / rtot >= .25: issues.append(dict(t='受付での壁', body=f'架電結果の{pct(gate/rtot,0)}が受付でのお断りです。ご担当者に届く前に止まっています。'))
     if nocon / rtot >= .15: issues.append(dict(t='つながらない番号', body=f'{pct(nocon/rtot,0)}が不通・番号違いでした。リストの電話番号の質を上げる余地があります。'))
-    if absent / rtot >= .15: issues.append(dict(t='ご担当者の不在', body=f'{pct(absent/rtot,0)}がご担当者不在でした。お電話する時間帯を見直します。'))
+    if False and absent / rtot >= .15: issues.append(dict(t='ご担当者の不在', body=f'{pct(absent/rtot,0)}がご担当者不在でした。お電話する時間帯を見直します。'))
     if topng: issues.append(dict(t=f'お断りの理由で多いのは「{topng}」', body='断られ方に合わせて、冒頭のひと言と切り返しを用意します。'))
     if best and worst and best['reach_rate'] > worst['reach_rate'] * 1.5: issues.append(dict(t='リストによる差', body=f'「{best["k"]}」はご担当者まで届く率が{pct(best["reach_rate"],0)}、「{worst["k"]}」は{pct(worst["reach_rate"],0)}と差があります。'))
     issues = issues[:3] or [dict(t='大きな崩れはありません', body='今の進め方を続けながら、反応の良いリストに寄せていきます。')]
@@ -58,7 +58,7 @@ props = S.get('proposals') or []
 if not props:
     if gate / rtot >= .25: props.append(dict(t='最初の20秒を組み替える', why='受付で用件が伝わる前に切られているため', kpi=f'受付NGの割合を{pct(gate/rtot,0)}から5ポイント下げる'))
     if best: props.append(dict(t=f'「{best["k"][:16]}」に寄せる', why=f'ご担当者まで届く率が{pct(best["reach_rate"],0)}と最も高いため', kpi='次の期間の架電の半分以上をこのリストに'))
-    if absent / rtot >= .1: props.append(dict(t='時間帯を変えて不在を減らす', why=f'不在が{absent}件あるため', kpi='不在の割合を下げ、ご担当者との会話を増やす'))
+    if absent / rtot >= .3: props.append(dict(t='時間帯を変えて不在を減らす', why=f'不在が{absent}件あるため', kpi='不在の割合を下げ、ご担当者との会話を増やす'))
     props.append(dict(t='資料送付先への追いかけ', why='資料をお送りした先は次の商談の候補のため', kpi='送付から5営業日後に再度お電話'))
     props = props[:3]
 plan = S.get('plan') or ['冒頭トークの見直しを来週から全員で統一', '反応の良いリストから順に架電', '資料送付先には5営業日後に再度お電話']
@@ -100,13 +100,22 @@ slides.append(sec('summary', '01', 'サマリー', S.get('summary') or dflt_summ
     card('数字の見方', '', '<p>「つながった」は受付を含めて電話がつながった件数、「ご担当者と会話」は採用・決裁のご担当者クラスと直接お話しできた件数です。出典：日次の架電報告。</p>')))
 slides.append(sec('trend', '02', '推移', S.get('trend') or f'月ごとの推移。直近の月は架電{mrows[-1]["calls"]:,}件・<em class="hl">アポ{mrows[-1]["apo"]}件</em>' if mrows else '月ごとの推移',
     '<div class="two">' + '<div class="panel"><h3 class="h3s">架電数</h3>' + bars([(r['m'], r['calls']) for r in mrows], 0, hi=mrows[-1]['m'] if mrows else None, fmt=lambda v, t: f'{v:,}') + '</div>' +
+    '<div class="panel"><h3 class="h3s">担当通電率（ご担当者と話せた割合）</h3>' + bars([(r['m'], round(r['talk'] / r['calls'] * 1000) if r['calls'] else 0) for r in mrows], 0, hi=mrows[-1]['m'] if mrows else None, fmt=lambda v, t: f'{v/10:.1f}%') + '</div>' +
+    '<div class="panel"><h3 class="h3s">資料送付</h3>' + bars([(r['m'], r['lead']) for r in mrows], 0, hi=mrows[-1]['m'] if mrows else None, fmt=lambda v, t: f'{v}件') + '</div>' +
     '<div class="panel"><h3 class="h3s">アポ</h3>' + bars([(r['m'], r['apo']) for r in mrows], 0, hi=mrows[-1]['m'] if mrows else None, fmt=lambda v, t: f'{v}件') + '</div></div>' +
     card('月ごとの表', '', tbl(mrows, [('月', lambda r: r['m'], 0), ('架電', lambda r: f'{r["calls"]:,}', 1), ('ご担当者と会話', lambda r: r['talk'], 1), ('会話率', lambda r: pct(r['talk']/r['calls']) if r['calls'] else '—', 1), ('資料送付など', lambda r: r['lead'], 1), ('アポ', lambda r: r['apo'], 1), ('アポ率', lambda r: pct(r['apo']/r['calls'], 2) if r['calls'] else '—', 1)]))))
-ritems = [(k, res[k]) for k in order if res.get(k)]
-hik = max(['受付NG', '不在', '不通・番号不備'], key=lambda k: res.get(k, 0))
-slides.append(sec('result', '03', '架電結果', S.get('result') or f'架電結果のうち<em class="hl">「{hik}」が{pct(res.get(hik,0)/rtot,0)}</em>。ここが一番の壁です',
-    bars(ritems, rtot, hi=hik, note=RES_NOTE) + f'<p class="tip">共有シートの架電記録 {rtot:,}件（{L["period_basis"]}）。</p>' +
-    card('ご担当者まで届いた割合', pct(reach/rtot, 1), f'<p>ご担当者と話せた（担当者NG・資料送付・アポ）のは{reach:,}件、架電記録の{pct(reach/rtot,1)}です。届いた先のうちアポは{res.get("アポ",0)}件（{pct(res.get("アポ",0)/reach,1) if reach else "—"}）。</p>')))
+# 03：アポ・資料送付を分けて見せ、そこに至らなかった要因でまとめる。不在・再度架電は「かけ直す先」で、要因には数えず強調もしない（12/2 北原さん）
+n_apo, n_lead = res.get('アポ', 0), res.get('資料送付', 0)
+WHY = [('担当者NG', 'ご担当者と話したうえでお断り'), ('受付NG', '受付の段階でお断り'), ('不通・番号不備', '番号違い・つながらない'), ('その他', '個別の理由')]
+witems = [(k, res[k]) for k, _ in WHY if res.get(k)]; wtot = sum(v for _, v in witems) or 1
+hik = max(witems, key=lambda x: x[1])[0] if witems else ''
+n_wait = res.get('不在', 0) + res.get('再度架電', 0)
+slides.append(sec('result', '03', '架電結果', S.get('result') or (f'アポ{n_apo}件・資料送付{n_lead}件。届かなかった要因は<em class="hl">「{hik}」</em>が最多' if hik else f'アポ{n_apo}件・資料送付{n_lead}件'),
+    '<div class="stats">' + stat('アポ', f'{n_apo:,}件', f'ご担当者と話せた先の{pct(n_apo/reach,1)}' if reach else '') + stat('資料送付', f'{n_lead:,}件', f'ご担当者と話せた先の{pct(n_lead/reach,1)}' if reach else '') +
+    stat('ご担当者と話せた', f'{reach:,}件', f'架電記録の{pct(reach/rtot,1)}') + '</div>' +
+    '<h3 class="h3s">アポ・資料送付にならなかった要因</h3>' + bars(witems, wtot, hi=hik, note=dict(WHY)) +
+    f'<p class="tip">共有シートの架電記録 {rtot:,}件（{L["period_basis"]}）。' + (f'不在・再度架電の{n_wait:,}件は、時間帯を変えてかけ直す先のため、要因には含めていません。' if n_wait else '') + '</p>' +
+    card('すべての結果を見る', f'{rtot:,}件', bars([(k, res[k]) for k in order if res.get(k)], rtot, note=RES_NOTE))))
 slides.append(sec('ng', '04', 'お断りの理由', S.get('ng') or (f'お断りでいちばん多いのは<em class="hl">「{topng}」</em>' if topng else 'お断りの理由'),
     bars([(k if k != 'その他' else 'その他（個別の理由）', v) for k, v in ng[:8]], ngtot, hi=topng) +
     f'<p class="tip">受付NG・担当者NG {ngtot:,}件のメモを分類しました。</p>' +
