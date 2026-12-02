@@ -123,7 +123,7 @@ const COLS = [
 const YOMI = [['Aヨミ', 'A'], ['Bヨミ', 'B'], ['Cヨミ', 'C'], ['長期ヨミ', '長期'], ['ネタ', 'ネタ'], ['受注', '受注'], ['失注', '失注']];
 let DATA = null, TODAY = '';
 const S = { view: (window.__GAS && window.__GAS.view) || 'today', prev: 'today', detail: null, ownerFilter: 'me', onlyOverdue: false, onlyBlank: false,
-  editDue: null, mail: null, copy: null, apoFor: null, semFilter: 'recent', busy: false, loading: true, error: '', viewAs: null };
+  editDue: null, mail: null, copy: null, semFilter: 'recent', busy: false, loading: true, error: '', viewAs: null };
 
 // ───── サーバーとのやりとり ─────
 function api(req) {
@@ -188,7 +188,6 @@ const apoOn = d => sum(Object.values(DATA.apo[d] || {}));
 
 // ───── 画面 ─────
 function nav() {
-  const fN = DATA.follow.length + DATA.maekaku.length;
   const item = (v, label, extra = '') => `<button type="button" class="navbtn ${S.view === v || (v === 'board' && S.view === 'detail') ? 'on' : ''}" data-act="nav" data-v="${v}">${label}${extra}</button>`;
   return `<nav class="side" aria-label="メニュー">
     <div class="brand">セルコン 見込みボード</div>
@@ -197,7 +196,6 @@ function nav() {
     <div class="navgroup">毎日</div>
     ${item('today', '今日やること', DATA.notices.length ? `<span class="badge">${DATA.notices.length}</span>` : '')}
     ${item('board', '見込みボード')}
-    ${item('follow', '架電（マエカク・フォロー）', fN ? `<span class="badge gray">${fN}</span>` : '')}
     ${item('inbox', '受信（お客様の返信）', inboxList().length ? `<span class="badge">${inboxList().length}</span>` : '')}
     <div class="navgroup">数字</div>
     ${item('teiryo', '定量（日別・チーム）')}
@@ -285,7 +283,7 @@ function viewToday() {
       <button type="button" class="btn p" data-act="mail-new" data-kind="thanks" data-id="${d.id}">下書きを作って確認</button></div>`).join('') || '<div class="empty">送信前のお礼メールはありません。</div>';
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">${md(TODAY)}（${wd(TODAY)}） ・ ${esc(who() || '全員')}</div><h1>今日やること</h1></div>
-      <div class="tools"><button type="button" class="btn" data-act="nav" data-v="follow">架電 ${DATA.follow.length + DATA.maekaku.length}件</button><button type="button" class="btn p" data-act="nav" data-v="teiryo">今日の数字を入れる</button></div></div>
+      <div class="tools"><button type="button" class="btn p" data-act="nav" data-v="teiryo">今日の数字を入れる</button></div></div>
     ${noticeSection()}
     ${inboxSection()}
     ${proposalSection(mine.map(d => d.id))}
@@ -378,31 +376,6 @@ function viewDetail() {
     </div></div>`;
 }
 
-function viewFollow() {
-  const person = f => [f.person && esc(f.person) + ' 様', f.role && esc(f.role)].filter(Boolean).join('・');
-  const phone = f => f.phone ? `<a href="tel:${esc(f.phone.replace(/[^\d+]/g, ''))}" class="link">${esc(f.phone)}</a>` : '<span class="small">電話番号なし</span>';
-  const mkRows = DATA.maekaku.slice().sort((a, b) => a.sem < b.sem ? -1 : 1).map(m => `<div class="row">
-      <div class="grow"><b>${esc(m.company)}</b> <span class="small">${esc(m.industry)}</span>
-        <div class="na">${person(m)} ・ セミナー ${md(m.sem)}（${wd(m.sem)}）${m.sem.slice(11)} ・ マエカク：<span class="${m.status === '未確認' ? 'amber' : ''}">${esc(m.status)}</span>${m.intro ? ' ・ 集客：' + esc(m.intro) : ''}</div></div>
-      ${phone(m)}
-      <button type="button" class="btn p" data-act="m-set" data-r="${m.row}" data-v="参加">参加確認OK</button><button type="button" class="btn" data-act="m-set" data-r="${m.row}" data-v="不通">不通</button><button type="button" class="btn" data-act="m-set" data-r="${m.row}" data-v="リスケ">リスケ</button><button type="button" class="btn" data-act="m-set" data-r="${m.row}" data-v="キャンセル">キャンセル</button>
-    </div>`).join('') || '<div class="empty">確認が必要な申込者はいません。</div>';
-  const rows = DATA.follow.slice().sort((a, b) => a.sem < b.sem ? 1 : -1).map(f => `<div class="row">
-      <div class="grow"><b>${esc(f.company)}</b> <span class="small">${esc(f.industry)}</span>
-        <div class="na">${person(f)} ・ セミナー ${md(f.sem)}（${wd(f.sem)}）参加 ・ 状況：<span class="${f.status === '未着手' ? 'amber' : ''}">${esc(f.status)}</span>${f.intro ? ' ・ 集客：' + esc(f.intro) : ''}</div>
-        ${f.last ? `<div class="small">前回まで：${esc(f.last)}</div>` : ''}</div>
-      ${phone(f)}
-      ${S.apoFor === f.row ? `<label class="field">商談日<input type="date" id="apo-date" value="${addBiz(TODAY, 3)}"></label><button type="button" class="btn p" style="align-self:flex-end" data-act="apo-save" data-r="${f.row}">アポを記録</button><button type="button" class="btn" style="align-self:flex-end" data-act="apo-cancel">やめる</button>`
-        : `<button type="button" class="btn" data-act="f-res" data-r="${f.row}" data-v="不通">不通</button><button type="button" class="btn p" data-act="apo-open" data-r="${f.row}">商談アポ獲得</button><button type="button" class="btn" data-act="f-res" data-r="${f.row}" data-v="終了">追いかけ終了</button>`}
-    </div>`).join('') || '<div class="empty">フォローが必要な参加者はいません。</div>';
-  return `<div class="wrap">
-    <div class="head"><div><div class="eyebrow">マエカク → セミナー → フォロー架電 → 商談アポ</div><h1>架電（マエカク・フォロー）</h1></div>
-      <div class="kpi" style="min-width:160px"><div class="k">今日の商談アポ</div><div class="v" style="color:var(--green)">${apoOn(TODAY)}</div></div></div>
-    <section class="sec"><div class="sec-h"><h2>マエカク（参加前の確認電話）</h2><p>これからのセミナーの申込者で、マエカクが「参加」になっていない人。押した結果はスプシの「マエカク」に入ります。</p></div>${mkRows}</section>
-    <section class="sec"><div class="sec-h"><h2>フォロー架電（参加して、まだ商談になっていない人）</h2><p>結果はスプシの「追いかけ対応」「フォロー架電結果」に入ります。「商談アポ獲得」を押すと、アポを取った日（アポ獲得日）・アポ獲得担当・商談日（商談獲得日）も入ります。</p></div>${rows}</section>
-  </div>`;
-}
-
 function viewTeiryo() {
   const days = []; for (let i = 0; i < 14; i++) days.push(addDays(TODAY, -i));
   const rows = days.map(d => { const a = actOn(d);
@@ -425,7 +398,7 @@ function viewTeiryo() {
         <label class="field">架電数<input type="number" min="0" id="t-call" value="${mine[0]}"></label><label class="field">通電数<input type="number" min="0" id="t-conn" value="${mine[1]}"></label>
         <label class="field">セミナー集客数<input type="number" min="0" id="t-shu" value="${mine[2]}"></label><label class="field">資料送付数<input type="number" min="0" id="t-doc" value="${mine[3]}"></label>
         <button type="button" class="btn p" data-act="t-save">保存</button>
-      </div><div class="small" style="margin-top:8px">スプシ「活動入力」の今日の${esc(who())}さんの行に入ります。商談アポは架電の画面で「商談アポ獲得」を押すと自動で数えます。</div></section>` : '<p class="small" style="margin:0">今日の数字を入れるときは、左の「表示する人」でメンバーを選んでください。</p>'}
+      </div><div class="small" style="margin-top:8px">スプシ「活動入力」の今日の${esc(who())}さんの行に入ります。商談アポはスプシ（セミナー申込フォーム）の「アポ獲得日」から数えます。</div></section>` : '<p class="small" style="margin:0">今日の数字を入れるときは、左の「表示する人」でメンバーを選んでください。</p>'}
     <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>日別（チーム合計）</h2><p>架電・通電は「活動入力」、セミナー集客は申込フォームの申込日、参加は開催日、商談アポ獲得は「アポ獲得日」、商談日は「商談獲得日」から数えています。</p></div>
       <div class="scroll"><table><thead><tr><th>日付</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th><th class="n">商談日</th></tr></thead><tbody>${rows}</tbody></table></div></section>
     <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>担当者別（直近7日）</h2></div>
@@ -552,7 +525,7 @@ function render() {
   if (!me().name && !me().admin) { app.innerHTML = namePicker(); return; }
   if (me().admin && S.viewAs === null && !me().name) { S.viewAs = ''; if (S.view === 'today' && !(window.__GAS && window.__GAS.view)) S.view = 'admin'; }
   if (S.view === 'admin' && !me().admin) S.view = 'today';
-  const v = { today: viewToday, board: viewBoard, detail: viewDetail, follow: viewFollow, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, connect: viewConnect }[S.view] || viewToday;
+  const v = { today: viewToday, board: viewBoard, detail: viewDetail, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, connect: viewConnect }[S.view] || viewToday;
   app.innerHTML = `<div class="layout">${nav()}<main>${v()}${S.error ? `<p class="red small">${esc(S.error)}</p>` : ''}</main></div>${mailModal()}${copyModal()}`;
 }
 
@@ -567,12 +540,10 @@ document.addEventListener('click', e => {
   const a = t.dataset.act;
   if ((a === 'mail-bg' || a === 'copy-bg') && e.target !== t) return;
   const d = t.dataset.id ? find(+t.dataset.id) : null;
-  const row = +t.dataset.r;
-  const fRow = DATA && (DATA.follow.find(x => x.row === row) || DATA.maekaku.find(x => x.row === row));
   switch (a) {
     case 'reload': reload(); return;
     case 'pick': act({ op: 'setName', name: t.dataset.n }, 'よろしくお願いします'); return;
-    case 'nav': S.view = t.dataset.v; S.editDue = null; S.apoFor = null; window.scrollTo(0, 0); break;
+    case 'nav': S.view = t.dataset.v; S.editDue = null; window.scrollTo(0, 0); break;
     case 'open': openDeal(+t.dataset.id); break;
     case 'back': S.view = S.prev || 'board'; break;
     case 'editdue': S.editDue = S.editDue === d.id ? null : d.id; break;
@@ -604,12 +575,6 @@ document.addEventListener('click', e => {
       S.mail = null; render();
       act(req, r => r && r.bounce ? 'アドレスエラー：宛先の形が正しくないため送れませんでした。Slack に通知しました' : `${dd.company} にメールを送りました`); return;
     }
-    case 'm-set': act({ op: 'maekaku', row, company: fRow.company, value: t.dataset.v }, `マエカクを「${t.dataset.v}」にしました`); return;
-    case 'f-res': act({ op: 'follow', row, company: fRow.company, result: t.dataset.v }, t.dataset.v === '不通' ? '不通を記録しました' : '追いかけ終了にしました'); return;
-    case 'apo-open': S.apoFor = row; break;
-    case 'apo-cancel': S.apoFor = null; break;
-    case 'apo-save': { const date = $('apo-date').value; if (!date) { toast('商談日を入れてください'); return; } S.apoFor = null;
-      act({ op: 'follow', row, company: fRow.company, result: 'アポ', date }, `商談アポを記録しました（取った日 ${md(TODAY)}・商談日 ${md(date)}）`); return; }
     case 't-save': act({ op: 'activity', as: who(), calls: $('t-call').value, conn: $('t-conn').value, shu: $('t-shu').value, docs: $('t-doc').value }, '保存しました。スプシ「活動入力」にも入りました'); return;
     case 'report': { const x = actOn(TODAY);
       S.copy = `【${md(TODAY)}（${wd(TODAY)}） セルコン 日報の数字】\n架電：${x[0]}件\n通電：${x[1]}件（通電率 ${x[0] ? pct(x[1], x[0]) : '—'}）\nセミナー集客：${appsOn(TODAY)}件\nセミナー参加：${attendOn(TODAY)}名\n商談アポ獲得：${apoOn(TODAY)}件\n資料送付：${x[3]}件`; break; }
