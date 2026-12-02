@@ -91,7 +91,7 @@ function nav() {
     ${item('inbox', '受信（お客様の返信）', inboxList().length ? `<span class="badge">${inboxList().length}</span>` : '')}
     <div class="navgroup">数字</div>
     ${item('teiryo', '定量（週別・チーム）')}
-    ${item('seminar', 'セミナー（開催日別）')}
+    ${item('seminar', 'セミナー（月・週・日別）')}
     <div class="navgroup">設定</div>
     ${item('connect', 'Google・AI連携')}
     <div class="small" style="padding:4px 12px 0">${S.syncing ? 'ドライブ・Gmailを確認中…' : DATA.sync && DATA.sync.at ? `取り込み ${new Date(DATA.sync.at).getHours()}:${pad(new Date(DATA.sync.at).getMinutes())}` : ''}</div>
@@ -315,25 +315,45 @@ function viewTeiryo() {
 }
 
 function viewSeminar() {
-  const all = DATA.seminars, ym = TODAY.slice(0, 7);
-  const list = S.semFilter === 'future' ? all.filter(s => s.at.slice(0, 10) >= TODAY) : S.semFilter === 'recent' ? all.filter(s => s.at.slice(0, 10) <= TODAY && s.at.slice(0, 10) >= addDays(TODAY, -30)) : all;
+  const all = DATA.seminars, ym = TODAY.slice(0, 7), unit = S.semUnit || 'day';
   const mon = all.filter(s => s.at.slice(0, 7) === ym), past = mon.filter(s => s.at.slice(0, 10) < TODAY);
   const t = k => sum(mon.map(s => s[k])), tp = k => sum(past.map(s => s[k]));
-  const rows = list.slice().sort((a, b) => S.semFilter === 'future' ? (a.at < b.at ? -1 : 1) : (a.at < b.at ? 1 : -1)).map(s => {
-    const w = x => s.apps ? (x / s.apps * 100) + '%' : '0';
-    return `<tr class="${s.at.slice(0, 10) === TODAY ? 'today' : ''}"><td>${md(s.at)}（${wd(s.at)}）${s.at.slice(11)}</td><td class="n">${s.apps}</td><td class="n">${s.attend}</td><td class="n">${s.absent}</td><td class="n">${s.unknown}</td><td class="n">${s.at.slice(0, 10) < TODAY ? pct(s.attend, s.apps) : '—'}</td><td class="n">${s.meet}</td>
-      <td><div class="bar" aria-hidden="true"><span class="b-att" style="width:${w(s.attend)}"></span><span class="b-abs" style="width:${w(s.absent)}"></span><span class="b-unk" style="width:${w(s.unknown)}"></span></div></td></tr>`; }).join('') || '<tr><td colspan="8" class="small">該当する回はありません</td></tr>';
+  // 月別・週別（月曜はじまり）・日別にまとめる。参加率は開催済みの回だけで計算
+  const keyOf = s => unit === 'month' ? s.at.slice(0, 7) : unit === 'week' ? monOf(s.at.slice(0, 10)) : s.at.slice(0, 10);
+  const endOf = k => unit === 'month' ? k + '-31' : unit === 'week' ? addDays(k, 6) : k;
+  const g = {};
+  all.forEach(s => { const k = keyOf(s), x = g[k] = g[k] || { k, n: 0, apps: 0, attend: 0, absent: 0, unknown: 0, meet: 0, papps: 0, pattend: 0, times: [] };
+    x.n++; ['apps', 'attend', 'absent', 'unknown', 'meet'].forEach(f => x[f] += s[f]); x.times.push(s.at.slice(11));
+    if (s.at.slice(0, 10) < TODAY) { x.papps += s.apps; x.pattend += s.attend; } });
+  const curKey = unit === 'month' ? ym : unit === 'week' ? monOf(TODAY) : TODAY;
+  const recentFrom = unit === 'month' ? addDays(TODAY, -183).slice(0, 7) : unit === 'week' ? addDays(monOf(TODAY), -7 * 11) : addDays(TODAY, -30);
+  const recentLabel = unit === 'month' ? '直近6か月' : unit === 'week' ? '直近12週' : '直近30日';
+  let list = Object.values(g);
+  if (S.semFilter === 'future') list = list.filter(x => endOf(x.k) >= TODAY).sort((a, b) => a.k < b.k ? -1 : 1);
+  else { if (S.semFilter === 'recent') list = list.filter(x => x.k >= recentFrom && x.k <= curKey); list.sort((a, b) => a.k < b.k ? 1 : -1); }
+  const label = x => unit === 'month' ? `${x.k.slice(0, 4)}年${+x.k.slice(5)}月` : unit === 'week' ? `${md(x.k)}（月）〜${md(addDays(x.k, 6))}（日）` : `${md(x.k)}（${wd(x.k)}）<span class="small"> ${x.times.sort().join('・')}</span>`;
+  const rows = list.map(x => { const w = v => x.apps ? (v / x.apps * 100) + '%' : '0';
+    return `<tr class="${x.k === curKey ? 'today' : ''}"><td>${label(x)}</td>${unit === 'day' ? '' : `<td class="n">${x.n}</td>`}<td class="n">${x.apps}</td><td class="n">${x.attend}</td><td class="n">${x.absent}</td><td class="n">${x.unknown}</td><td class="n">${x.papps ? pct(x.pattend, x.papps) : '—'}</td><td class="n">${x.meet}</td>
+      <td><div class="bar" aria-hidden="true"><span class="b-att" style="width:${w(x.attend)}"></span><span class="b-abs" style="width:${w(x.absent)}"></span><span class="b-unk" style="width:${w(x.unknown)}"></span></div></td></tr>`; }).join('')
+    || `<tr><td colspan="${unit === 'day' ? 8 : 9}" class="small">該当する回はありません</td></tr>`;
+  const tot = list.reduce((a, x) => { ['n', 'apps', 'attend', 'absent', 'unknown', 'meet', 'papps', 'pattend'].forEach(f => a[f] += x[f]); return a; }, { n: 0, apps: 0, attend: 0, absent: 0, unknown: 0, meet: 0, papps: 0, pattend: 0 });
+  const totRow = list.length > 1 ? `<tr class="total"><td>合計（表示中）</td>${unit === 'day' ? '' : `<td class="n">${tot.n}</td>`}<td class="n">${tot.apps}</td><td class="n">${tot.attend}</td><td class="n">${tot.absent}</td><td class="n">${tot.unknown}</td><td class="n">${tot.papps ? pct(tot.pattend, tot.papps) : '—'}</td><td class="n">${tot.meet}</td><td></td></tr>` : '';
+  const unitName = { month: '月別', week: '週別', day: '日別' }[unit];
+  const seg = (items, cur, act) => `<div class="tools">${items.map(([k, l]) => `<button type="button" class="btn ${cur === k ? 'on' : ''}" data-act="${act}" data-k="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   return `<div class="wrap">
-    <div class="head"><div><div class="eyebrow">スプシ「セミナー申込フォーム」の参加希望日ごと</div><h1>セミナー（開催日別）</h1></div>
-      <div class="tools">${[['future', 'これから'], ['recent', '直近30日'], ['all', 'すべて']].map(([k, l]) => `<button type="button" class="btn ${S.semFilter === k ? 'on' : ''}" data-act="sem" data-k="${k}">${l}</button>`).join('')}</div></div>
+    <div class="head"><div><div class="eyebrow">スプシ「セミナー申込フォーム」の参加希望日ごと</div><h1>セミナー（${unitName}）</h1></div>
+      <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end">
+        ${seg([['month', '月別'], ['week', '週別'], ['day', '日別']], unit, 'semunit')}
+        ${seg([['future', 'これから'], ['recent', recentLabel], ['all', 'すべて']], S.semFilter, 'sem')}</div></div>
     <div class="kpis k6">
       <div class="kpi"><div class="k">${+ym.slice(5)}月 申込</div><div class="v">${t('apps')}</div></div><div class="kpi"><div class="k">参加</div><div class="v" style="color:var(--green)">${t('attend')}</div></div>
       <div class="kpi"><div class="k">不参加</div><div class="v">${t('absent')}</div></div><div class="kpi"><div class="k">未確認</div><div class="v" style="color:var(--amber)">${t('unknown')}</div></div>
       <div class="kpi"><div class="k">参加率（開催済み）</div><div class="v">${pct(tp('attend'), tp('apps'))}</div></div><div class="kpi"><div class="k">商談設定済</div><div class="v">${t('meet')}</div></div>
     </div>
-    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>開催日ごとの参加者数・不参加数</h2>
+    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>${unitName}の参加者数・不参加数</h2>
+      <p>${unit === 'week' ? '週は月曜〜日曜で区切っています。' : unit === 'day' ? '同じ日に複数の回があるときは、まとめて1行にしています。' : ''}参加率は開催済みの回だけで計算しています。</p>
       <div class="legend" style="margin-top:8px"><span><i class="b-att"></i>参加</span><span><i class="b-abs"></i>不参加</span><span><i class="b-unk"></i>未確認（参加有無が空欄）</span></div></div>
-      <div class="scroll"><table><thead><tr><th>開催日時</th><th class="n">申込</th><th class="n">参加</th><th class="n">不参加</th><th class="n">未確認</th><th class="n">参加率</th><th class="n">商談設定済</th><th>内訳</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+      <div class="scroll"><table><thead><tr><th>${unit === 'month' ? '月' : unit === 'week' ? '週' : '開催日'}</th>${unit === 'day' ? '' : '<th class="n">回数</th>'}<th class="n">申込</th><th class="n">参加</th><th class="n">不参加</th><th class="n">未確認</th><th class="n">参加率</th><th class="n">商談設定済</th><th>内訳</th></tr></thead><tbody>${rows}${totRow}</tbody></table></div></section>
   </div>`;
 }
 
@@ -491,6 +511,7 @@ document.addEventListener('click', e => {
     case 'copy-do': { const ta = $('copy-text'); ta.select(); const done = () => toast('コピーしました');
       try { navigator.clipboard.writeText(ta.value).then(done, () => { document.execCommand('copy'); done(); }); } catch (_) { document.execCommand('copy'); done(); } return; }
     case 'sem': S.semFilter = t.dataset.k; break;
+    case 'semunit': S.semUnit = t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
     case 'sync': syncNow(true); return;
     case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
