@@ -1990,6 +1990,7 @@ function pfText(t){ return esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" 
 function pfAddForm(pf){
   return '<div class="pfcard pfaddc"><h3>'+(pf.mode==="dc"?'カード':'プロジェクト')+'を追加</h3><div class="pfform">'+
    '<label>名前<input id="pfnName" placeholder="例：〇〇の立ち上げ"></label>'+
+   '<label>案件（企業）とつなぐ（任意）<input id="pfnClient" list="pfClientList" placeholder="企業名かSIS番号。入れると、その会社のタスクが出ます" autocomplete="off"><datalist id="pfClientList">'+S.clients.map(c=>'<option value="'+esc(c.label)+'"></option>').join("")+'</datalist></label>'+
    '<label>列（グループ）<select id="pfnGroup">'+pf.groups.map((g,i)=>'<option value="'+i+'">'+esc(g.name)+'</option>').join("")+'<option value="new">＋ 新しい列…</option></select></label>'+
    '<label>新しい列の名前（「新しい列」を選んだとき）<input id="pfnGroupName" placeholder="例：佐藤さん関連"></label>'+
    '<label>詳細<textarea id="pfnDetail" rows="4" placeholder="目的・ゴール、関係者、決まっていること、資料のURLなど"></textarea></label>'+
@@ -2027,7 +2028,10 @@ async function pfAddSave(){
     let projects=[];
     if(link==="__new"){ const now=nowIso(); await S.db.doc("projects/"+id).set({name, desc:"", color:"#1e5aa6", owner:S.me, archived:false, createdAt:now, updatedAt:now, createdBy:S.me}); projects=[id]; }
     else if(link!=="__none") projects=[link];
-    (g.items=g.items||[]).push({id, name, projects, detail:($("#pfnDetail")||{}).value||"", status:"", updatedAt:nowIso()});
+    const craw=(($("#pfnClient")||{}).value||"").trim(), cl=craw?clientOf(craw):null, sisRaw=(craw.match(/^(\d{4})/)||[])[1];
+    const item={id, name, projects, detail:($("#pfnDetail")||{}).value||"", status:"", updatedAt:nowIso()};
+    if(craw){ item.client=cl?cl.label:craw; item.sis=cl?cl.sis:(sisRaw||""); if(!item.sis) delete item.sis; }
+    (g.items=g.items||[]).push(item);
     await pfStore(pf); S.pfAdd=false; toast("「"+name+"」を追加しました"); pfRender();
   }catch(e){ writeFail(e); }
 }
