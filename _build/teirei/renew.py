@@ -240,7 +240,7 @@ COMBO = {'new': ('見込み顧客を一から集めて、すぐ商談にした�
 pick = S.get('options_pick')
 if pick not in COMBO:
     months_left = L['left'] / cpm if cpm else 99
-    if lead >= max(10, apo): pick = 'dormant'            # 資料送付などの見込み先がアポ以上に残っている
+    if lead >= max(50, apo) and talk and lead * apo / talk >= 3: pick = 'dormant'   # 見込み先が50件以上あり、追いかけるとアポ3件以上が見込める
     elif win_rate is not None and meet_n >= 5 and win_rate < .13: pick = 'quality'   # 商談はあるが受注につながりにくい
     elif months_left < 4: pick = 'new'                   # リストの残りが少ない
     else: pick = 'team'
@@ -262,7 +262,7 @@ cpa_now = fee * len(MA) / apo if fee and apo else 0      # 今期の1アポあ�
 # 「いま → このオプション → こうなる」を1本の流れで見せる（数字があるときは御社の数字で）
 names = '＋'.join(OPTD[k][1] for k in cks)
 cmp_ = None; note = ''
-if pick == 'dormant' and lead and a2t:
+if pick == 'dormant' and lead and a2t and lead * a2t >= 3:
     n_call = -(-lead // 100) * 100; c_opt = n_call // 100 * 5 + 10; e_apo = lead * a2t
     flow = (('いま眠っている見込み先', f'{lead:,}', '件'), f'{c_opt}万円', ('見込めるアポ', f'{e_apo:.0f}', '件'))
     head = '眠っている見込み先を、<em class="hl">商談に。</em>'
@@ -273,6 +273,9 @@ elif pick == 'quality' and meet_n and win_rate is not None:
     flow = (('いまの受注率', f'{win_rate * 100:.0f}', '%'), '資料と商談を整える', ('目指す受注率', f'{tgt * 100:.0f}', '%'))
     head = 'いまのアポのまま、<em class="hl">受注を増やす。</em>'
     note = f'今期の商談{meet_n}件のまま受注率が上がると、受注は+{add:.1f}件の目安です。'
+elif pick == 'dormant':   # 件数が少なく試算が小さいときは、数字の試算を出さない
+    flow = (('いま眠っている見込み先', f'{lead:,}', '件'), '5万円／100コール〜', ('追いかけて', '商談', 'へ'))
+    head = '眠っている見込み先を、<em class="hl">商談に。</em>'
 elif pick == 'new':
     flow = (('リストの残り', f'{L["left"] / cpm if cpm else 0:.0f}', 'か月分'), '10万円／1回〜', ('新しい見込み先', '交流会', 'から'))
     head = 'リストが尽きる前に、<em class="hl">新しい見込み先を。</em>'
