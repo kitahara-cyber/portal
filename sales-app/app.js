@@ -30,6 +30,18 @@ async function reload(quiet) {
   catch (e) { S.error = String(e && e.message || e); }
   S.loading = false; render();
 }
+/** ドライブの議事録・Gmailの返信を取り込む（画面を開いたあと裏で。force は「今すぐ取り込む」） */
+async function syncNow(force) {
+  if (S.syncing) return;
+  S.syncing = true; if (DATA) render(); if (force) toast('ドライブと Gmail を確認しています…', true);
+  try {
+    const r = await api({ op: 'sync', force: !!force });
+    if (r && !r.skipped) await reload(true);
+    const msg = r && r.skipped ? '' : `議事録 ${r.minutes}件・返信 ${r.inbox}件を取り込みました` + (r.errors && r.errors.length ? `（${r.errors.join(' / ')}）` : '');
+    if (force || (r && (r.minutes || r.inbox))) toast(msg || '取り込み済みです');
+  } catch (e) { if (force) toast('取り込めませんでした：' + String(e && e.message || e).replace(/^Error: /, '')); }
+  S.syncing = false; if (DATA) render();
+}
 async function act(req, okMsg, after) {
   if (S.busy) return;
   S.busy = true; toast('保存しています…', true);
@@ -78,11 +90,13 @@ function nav() {
     ${item('today', '今日やること', DATA.notices.length ? `<span class="badge">${DATA.notices.length}</span>` : '')}
     ${item('board', '見込みボード')}
     ${item('follow', '架電（マエカク・フォロー）', fN ? `<span class="badge gray">${fN}</span>` : '')}
+    ${item('inbox', '受信（お客様の返信）', inboxList().length ? `<span class="badge">${inboxList().length}</span>` : '')}
     <div class="navgroup">数字</div>
     ${item('teiryo', '定量（日別・チーム）')}
     ${item('seminar', 'セミナー（開催日別）')}
     <div class="navgroup">設定</div>
     ${item('connect', 'Google・AI連携')}
+    <div class="small" style="padding:4px 12px 0">${S.syncing ? 'ドライブ・Gmailを確認中…' : DATA.sync && DATA.sync.at ? `取り込み ${new Date(DATA.sync.at).getHours()}:${pad(new Date(DATA.sync.at).getMinutes())}` : ''}</div>
     ${me().admin ? `<label class="field" style="margin-top:auto;padding:16px 12px 0">表示する人（管理者・開発者）
       <select data-chg="viewas"><option value="" ${who() === '' ? 'selected' : ''}>全員</option>${DATA.members.concat(DATA.deals.map(d => d.owner)).filter((x, i, a) => x && x !== '未設定' && a.indexOf(x) === i).map(n => `<option ${who() === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
     <div style="${me().admin ? '' : 'margin-top:auto;'}padding:12px 12px 0" class="small">${esc(me().name || (me().admin ? '管理者・開発者' : '名前未設定'))}<br>${esc(me().email)}</div>
@@ -90,6 +104,29 @@ function nav() {
   </nav>`;
 }
 
+function inboxList() { return (DATA.inbox || []).filter(m => { const d = find(m.dealId); return me().admin && who() !== me().name ? (!d || mineOf(d)) : m.mine; }); }
+function inboxRow(m) {
+  return `<div class="row"><div class="grow"><button type="button" class="link" data-act="open" data-id="${m.dealId}">${esc(m.company)}</button>
+      <span class="small">　${md(m.at)} ${esc(m.at.slice(11, 16))} ・ ${esc(m.from)}</span>
+      <div class="na"><b>${esc(m.subject)}</b>${m.snippet ? `<br>${esc(m.snippet)}` : ''}</div></div>
+      ${m.url ? `<a class="btn" href="${esc(m.url)}" target="_blank" rel="noopener">Gmailで開く</a>` : ''}
+      <button type="button" class="btn p" data-act="in-next" data-n="${esc(m.id)}">次回アクションにする</button>
+      <button type="button" class="btn" data-act="in-done" data-n="${esc(m.id)}">対応済み</button></div>`;
+}
+function inboxSection() {
+  const l = inboxList(); if (!l.length) return '';
+  return `<section class="sec"><div class="sec-h"><h2>お客様から返信 ${l.length}件</h2><p>Gmail に届いた、案件の会社からのメールです。</p></div>
+    ${l.slice(0, 3).map(inboxRow).join('')}${l.length > 3 ? `<div class="tools" style="margin-top:8px"><button type="button" class="btn" data-act="nav" data-v="inbox">ほか ${l.length - 3}件を見る</button></div>` : ''}</section>`;
+}
+function viewInbox() {
+  const l = inboxList();
+  return `<div class="wrap">
+    <div class="head"><div><div class="eyebrow">${esc(who() || '全員')}</div><h1>受信（お客様の返信）</h1></div>
+      <div class="tools"><button type="button" class="btn" data-act="sync" ${S.syncing ? 'disabled' : ''}>${S.syncing ? '確認中…' : '今すぐ取り込む'}</button></div></div>
+    <p class="na">自分の Gmail の受信トレイ（直近7日）から、案件の会社のアドレス・ドメインから来たメールを拾っています。「次回アクションにする」で、その案件の次回アクションが「返信に対応」（今日）になります。</p>
+    <section class="sec">${l.map(inboxRow).join('') || '<div class="empty">未対応の返信はありません。</div>'}</section>
+  </div>`;
+}
 function noticeSection() {
   if (!DATA.notices.length) return '';
   return `<section class="sec alert"><div class="sec-h"><h2>アドレスエラー</h2><p>送ったメールが届きませんでした。Slack にも同じ通知が届いています。</p></div>
@@ -129,6 +166,7 @@ function viewToday() {
     <div class="head"><div><div class="eyebrow">${md(TODAY)}（${wd(TODAY)}） ・ ${esc(who() || '全員')}</div><h1>今日やること</h1></div>
       <div class="tools"><button type="button" class="btn" data-act="nav" data-v="follow">架電 ${DATA.follow.length + DATA.maekaku.length}件</button><button type="button" class="btn p" data-act="nav" data-v="teiryo">今日の数字を入れる</button></div></div>
     ${noticeSection()}
+    ${inboxSection()}
     ${proposalSection(mine.map(d => d.id))}
     <div class="kpis">
       <div class="kpi"><div class="k">期限切れ</div><div class="v" style="color:var(--red)">${over}</div></div>
@@ -199,8 +237,9 @@ function viewDetail() {
           <div class="tools" style="margin-top:12px"><button type="button" class="btn" data-act="mail-new" data-kind="follow" data-id="${d.id}">追いかけメールを作る</button>${d.minutes ? `<button type="button" class="btn" data-act="propose" data-id="${d.id}">AI に次回アクションを提案してもらう</button>` : ''}</div>
           ${d.done.length ? `<div class="small" style="margin-top:14px">これまで</div><div style="font-size:13px;color:#3A3F47;margin-top:4px;line-height:1.8">${d.done.map(x => `${md(x.date)} 完了　${esc(x.text)}`).join('<br>')}</div>` : ''}
         </section>
-        <section class="box"><h2>経緯（ボードでの操作）</h2>
-          ${d.events.map(e => `<div class="ev"><span class="d">${md(e.d)}</span><div><b>${esc(e.t)}</b>　${esc(e.s)} <span class="tag ${e.src === 'Gmail' ? 'mail' : ''}">${esc(e.src)}</span></div></div>`).join('') || '<div class="small">まだありません</div>'}
+        ${d.files && d.files.length ? `<section class="box"><h2>議事録（ドライブ）</h2>${d.files.map(f => `<div class="ev"><span class="d">${md(f.d)}</span><div><a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.name)}</a></div></div>`).join('')}</section>` : ''}
+        <section class="box"><h2>経緯（ボード・ドライブ・Gmail）</h2>
+          ${d.events.map(e => `<div class="ev"><span class="d">${md(e.d)}</span><div><b>${esc(e.t)}</b>　${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.s)}</a>` : esc(e.s)} <span class="tag ${e.src === 'Gmail' ? 'mail' : e.src === 'ドライブ' ? 'sheet' : ''}">${esc(e.src)}</span></div></div>`).join('') || '<div class="small">まだありません</div>'}
         </section>
       </div>
       <div style="flex:1 1 300px;min-width:0;display:flex;flex-direction:column;gap:18px">
@@ -341,7 +380,13 @@ function csCard() {
 function viewConnect() {
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">設定</div><h1>Google・AI連携</h1></div></div>
-    <section class="box main"><h2>Google（Gmail・スプシ）</h2><p class="na" style="margin:0"><b class="green">連携済み</b>　このボードを開いたときの承認で、${esc(me().email)} の Gmail とスプシを使えるようになっています。メールはこのアカウントから送られます。</p></section>
+    <section class="box main"><h2>Google（Gmail・ドライブ・スプシ）</h2><p class="na" style="margin:0"><b class="green">連携済み</b>　このボードを開いたときの承認で、${esc(me().email)} の Gmail・ドライブ・スプシを使えるようになっています。メールはこのアカウントから送られます。</p></section>
+    <section class="box"><h2>ドライブの議事録・Gmailの返信を取り込む</h2>
+      <p class="na">ボードを開くたびに（15分に1回まで）自動で確認します。</p>
+      <ul class="na" style="margin:0 0 10px;padding-left:20px;line-height:1.8">
+        <li><b>ドライブ</b>：直近14日に更新された Google ドキュメントのうち、名前に「議事録」「Gemini」「メモ」「文字起こし」「Notes」が入っているもの。名前か本文の頭に案件の社名があれば、その案件に付けます。スプシの「商談議事録」が空なら本文を入れ、AI が次回アクションを提案します。</li>
+        <li><b>Gmail</b>：受信トレイ（直近7日）のうち、案件の会社のアドレス・ドメインから来たメール。「受信」に出ます。</li></ul>
+      <div class="tools"><button type="button" class="btn p" data-act="sync" ${S.syncing ? 'disabled' : ''}>${S.syncing ? '確認中…' : '今すぐ取り込む'}</button><span class="small">${DATA.sync && DATA.sync.at ? `前回 ${md(ymd(new Date(DATA.sync.at)))} ${new Date(DATA.sync.at).getHours()}:${pad(new Date(DATA.sync.at).getMinutes())}` : 'まだ取り込んでいません'}</span></div></section>
     <section class="box"><h2>メールの書き方を覚える</h2>
       <p class="na">送信済みメール（社外あて・最近90日の数件）から書き方の特徴をまとめて覚え、下書きをその書き方で作ります。メールの本文は保存しません。</p>
       <div class="tools"><button type="button" class="btn p" data-act="style">${me().styled ? '覚え直す' : '書き方を覚える'}</button><span class="small">${me().styled ? '覚えた書き方で下書きを作っています' : 'まだ覚えていません'}</span></div></section>
@@ -384,7 +429,7 @@ function render() {
   if (!me().name && !me().admin) { app.innerHTML = namePicker(); return; }
   if (me().admin && S.viewAs === null && !me().name) { S.viewAs = ''; if (S.view === 'today' && !(window.__GAS && window.__GAS.view)) S.view = 'admin'; }
   if (S.view === 'admin' && !me().admin) S.view = 'today';
-  const v = { today: viewToday, board: viewBoard, detail: viewDetail, follow: viewFollow, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, connect: viewConnect }[S.view] || viewToday;
+  const v = { today: viewToday, board: viewBoard, detail: viewDetail, follow: viewFollow, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, connect: viewConnect }[S.view] || viewToday;
   app.innerHTML = `<div class="layout">${nav()}<main>${v()}${S.error ? `<p class="red small">${esc(S.error)}</p>` : ''}</main></div>${mailModal()}${copyModal()}`;
 }
 
@@ -450,6 +495,9 @@ document.addEventListener('click', e => {
       try { navigator.clipboard.writeText(ta.value).then(done, () => { document.execCommand('copy'); done(); }); } catch (_) { document.execCommand('copy'); done(); } return; }
     case 'sem': S.semFilter = t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
+    case 'sync': syncNow(true); return;
+    case 'in-next': act({ op: 'inbox', id: t.dataset.n, action: 'next' }, '次回アクションを「返信に対応」（今日）にしました。スプシにも入りました'); return;
+    case 'in-done': act({ op: 'inbox', id: t.dataset.n, action: 'done' }, '対応済みにしました'); return;
   }
   render();
 });
@@ -472,5 +520,5 @@ document.addEventListener('drop', e => { const col = e.target.closest('[data-dro
   if (!(col.dataset.drop === 'other' && COLS[3].ranks.includes(dd.rank)) && !COLS.find(c => c.key === col.dataset.drop).ranks.includes(dd.rank)) act(dealReq(dd, { yomi: map[col.dataset.drop] }), `ヨミを「${map[col.dataset.drop]}」にしました。スプシにも入りました`); } });
 document.addEventListener('dragend', () => { dragId = null; document.querySelectorAll('.col.over').forEach(x => x.classList.remove('over')); });
 
-reload();
+reload().then(() => { if (DATA) syncNow(false); });
 

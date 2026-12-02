@@ -84,6 +84,8 @@ function api(req) {
     case 'notice':   return logSet_(req.id, 'status', 'done');
     case 'auto':     PropertiesService.getUserProperties().setProperty('autoAdopt', req.on ? '1' : ''); return {ok: true};
     case 'learnStyle': return learnStyle_(email);
+    case 'sync':     return syncMine_(email, !!req.force);
+    case 'inbox':    return inboxAct_(email, req);
     default: throw new Error('unknown_op');
   }
 }
@@ -206,7 +208,8 @@ function load_(email) {
       minutes: !!deals.get(r, '商談議事録').trim(), kickoff: !!deals.get(r, 'キックオフ議事録').trim(), owner: owner,
       email: mailBy[normCo_(co)] || '',
       thanks: sentThanks ? 'sent' : (date && date >= addDays_(today, -2) && deals.get(r, '商談議事録').trim() ? 'draft' : 'none'),
-      events: lg.filter(l => ['mail', 'event', 'bounce'].indexOf(l.type) >= 0).reverse().map(l => ({ d: l.at.slice(0, 10), t: l.extra.title || l.type, s: l.text, src: l.extra.src || 'ボード' })),
+      events: lg.filter(l => ['mail', 'event', 'bounce', 'minutes', 'inbox'].indexOf(l.type) >= 0).reverse().map(l => ({ d: l.at.slice(0, 10), t: l.extra.title || l.type, s: l.text, src: l.extra.src || 'ボード', url: l.extra.url || '' })),
+      files: lg.filter(l => l.type === 'minutes').reverse().map(l => ({ d: l.at.slice(0, 10), name: l.text, url: l.extra.url || '' })),
       done: lg.filter(l => l.type === 'done').reverse().map(l => ({ date: l.at.slice(0, 10), text: l.text }))
     });
   });
@@ -252,10 +255,12 @@ function load_(email) {
   } catch (e) { out.monthlyHead = []; out.monthly = {}; }
   // CS タスクボード（管理者・開発者だけ）
   if (me.admin) { try { out.cs = csSummary_(today); } catch (e) { out.cs = { error: String(e.message || e), url: props_().getProperty('CS_BOARD_URL') || CS_URL_DEFAULT }; } }
-  // 記録：AIの提案・アドレスエラー
-  try { checkBounces_(email, logs); } catch (e) { console.warn('bounce ' + e); }
+  // 記録：AIの提案・アドレスエラー・受信（取り込みは画面を開いたあと syncMine_ が裏で行う）
   const fresh = logs_();
   out.proposals = fresh.filter(l => l.type === 'proposal' && l.status === 'open').map(l => ({ id: l.id, dealId: l.row, company: l.company, text: l.text, due: l.due }));
+  out.inbox = fresh.filter(l => l.type === 'inbox' && l.status === 'open' && (l.by === email || me.admin)).reverse().slice(0, 100)
+    .map(l => ({ id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, snippet: l.extra.snippet || '', url: l.extra.url || '', mine: l.by === email }));
+  out.sync = { at: Number(PropertiesService.getUserProperties().getProperty('syncAt') || 0), drive: !!PropertiesService.getUserProperties().getProperty('driveOk') };
   out.notices = fresh.filter(l => l.type === 'bounce' && l.status !== 'done' && l.by === email).map(l => ({ id: l.id, dealId: l.row, company: l.company, to: l.extra.to || '', subject: l.extra.subject || '' }));
   return out;
 }
@@ -452,6 +457,120 @@ function learnStyle_(email) {
   return { ok: true, style: r.style };
 }
 
+/* ---------- 取り込み：本人のドライブの議事録・本人のGmailに来た返信 ----------
+ * 実行するのはボードを開いた本人（その人の権限で、その人のドライブとGmailだけを見る）。
+ * 画面を開いたあと裏で呼ばれ、15分に1回まで。「今すぐ取り込む」は force。 */
+const MINUTES_WORDS = ['議事録', 'Gemini', 'メモ', '文字起こし', 'Notes', 'notes'];
+const FREE_MAIL = /(^|\.)(gmail\.com|googlemail\.com|yahoo\.co\.jp|ymail\.ne\.jp|icloud\.com|me\.com|mac\.com|outlook\.(com|jp)|hotmail\.(com|co\.jp)|live\.(com|jp)|msn\.com|docomo\.ne\.jp|ezweb\.ne\.jp|au\.com|softbank\.ne\.jp|i\.softbank\.jp|nifty\.com|ybb\.ne\.jp|ocn\.ne\.jp|so-net\.ne\.jp|biglobe\.ne\.jp)$/i;
+function syncMine_(email, force) {
+  const up = PropertiesService.getUserProperties();
+  if (!force && Date.now() - Number(up.getProperty('syncAt') || 0) < 15 * 60 * 1000) return { skipped: true, minutes: 0, inbox: 0 };
+  up.setProperty('syncAt', String(Date.now()));
+  const t = table_(SH.deals), logs = logs_(), sem = table_(SH.seminar);
+  // 案件の一覧（同じ会社が複数行あるときは、商談日の新しい行を使う）
+  const byKey = {};
+  t.v.slice(t.head + 1).forEach((r, i) => {
+    const co = t.get(r, '社名').trim(), k = normCo_(co);
+    if (!co || k.length < 2) return;
+    const d = { row: t.head + 2 + i, company: co, key: k, date: isoOf_(t.get(r, '商談日')), empty: !t.get(r, '商談議事録').trim() };
+    if (!byKey[k] || d.date >= byKey[k].date) byKey[k] = d;
+  });
+  const res = { minutes: 0, inbox: 0, errors: [] };
+  try { res.minutes = syncDrive_(email, t, logs, byKey); up.setProperty('driveOk', '1'); } catch (e) { res.errors.push('ドライブ：' + (e.message || e)); console.warn('drive ' + e); }
+  try { res.inbox = syncInbox_(email, logs, byKey, sem); } catch (e) { res.errors.push('Gmail：' + (e.message || e)); console.warn('inbox ' + e); }
+  try { checkBounces_(email, logs); } catch (e) { console.warn('bounce ' + e); }
+  return res;
+}
+/** 案件の会社名が入っている会社を探す（長い名前を優先。短すぎる名前は誤って当たるので使わない） */
+function matchDeal_(text, byKey, minLen) {
+  const s = normCo_(text);
+  let hit = null;
+  Object.keys(byKey).forEach(k => { if (k.length >= minLen && s.indexOf(k) >= 0 && (!hit || k.length > hit.key.length)) hit = byKey[k]; });
+  return hit;
+}
+function syncDrive_(email, t, logs, byKey) {
+  const up = PropertiesService.getUserProperties();
+  const seen = JSON.parse(up.getProperty('driveSeen') || '{}');   // ファイルID → 見たときの更新時刻
+  const have = {}; logs.filter(l => l.type === 'minutes').forEach(l => { have[l.extra.fileId + ':' + l.row] = 1; });
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const q = "mimeType = 'application/vnd.google-apps.document' and trashed = false and modifiedDate > '" + since + "' and (" + MINUTES_WORDS.map(w => "title contains '" + w + "'").join(' or ') + ')';
+  // ① 名前に「議事録」などが入った文書（本文も見る） ② 直近3日の文書で、名前に社名が入ったもの（名前だけ見る）
+  const lists = [[DriveApp.searchFiles(q), 40, true],
+    [DriveApp.searchFiles("mimeType = 'application/vnd.google-apps.document' and trashed = false and modifiedDate > '" + new Date(Date.now() - 3 * 864e5).toISOString() + "'"), 100, false]];
+  let n = 0, opened = 0, proposed = 0;
+  lists.forEach(([it, max, words]) => { let checked = 0; while (it.hasNext() && checked < max) {
+    const f = it.next(), id = f.getId(), upd = f.getLastUpdated().getTime();
+    checked++;
+    if (seen[id] && seen[id] >= upd) continue;
+    const title = f.getName();
+    let deal = matchDeal_(title, byKey, 2), text = '';
+    if (!words && !deal) continue;           // ② は社名が名前にないものは見ない（見たことにもしない）
+    if (!deal || deal.empty) {
+      if (opened >= 12) continue;          // 1回で開く文書は12件まで（残りは次回）
+      opened++;
+      try { text = DocumentApp.openById(id).getBody().getText(); } catch (e) { seen[id] = upd; continue; }
+      if (!deal) deal = matchDeal_(text.slice(0, 1500), byKey, 3);   // 本文の頭（参加者・会社名のあたり）
+    }
+    seen[id] = upd;
+    if (!deal || have[id + ':' + deal.row]) continue;
+    const url = f.getUrl();
+    lock_(() => {
+      if (deal.empty && text.trim()) {
+        const fresh = table_(SH.deals); checkRow_(fresh, deal.row, deal.company, '社名');
+        if (!fresh.get(fresh.v[deal.row - 1], '商談議事録').trim()) setCell_(fresh, deal.row, '商談議事録', ('【ドライブから取り込み】' + title + '\n' + url + '\n\n' + text).slice(0, 40000));
+      }
+      logAdd_('minutes', deal.row, deal.company, title, '', email, '', { url: url, fileId: id, title: '議事録をドライブから取り込み', src: 'ドライブ' });
+    });
+    have[id + ':' + deal.row] = 1; n++;
+    if (deal.empty && text.trim()) {
+      deal.empty = false;
+      const open = logs.some(l => l.type === 'proposal' && l.row === deal.row && l.company === deal.company && l.status === 'open');
+      if (!open && proposed < 3) { proposed++; try { propose_(email, { row: deal.row, company: deal.company }, true); } catch (e) { console.warn('propose ' + e); } }
+    }
+  } });
+  const keys = Object.keys(seen); if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(k => delete seen[k]);
+  up.setProperty('driveSeen', JSON.stringify(seen));
+  return n;
+}
+function syncInbox_(email, logs, byKey, sem) {
+  const up = PropertiesService.getUserProperties();
+  // 宛先 → 会社：セミナー申込のメール・ボードから送ったメール。フリーメールはアドレスそのもの、会社のドメインはドメインで当てる
+  const addr = {}, dom = {};
+  const put = (em, co) => {
+    em = String(em || '').trim().toLowerCase(); const k = normCo_(co);
+    if (!/@/.test(em) || !byKey[k]) return;
+    addr[em] = byKey[k];
+    const d = em.split('@')[1];
+    if (d && !FREE_MAIL.test(d) && !/writeup\.co\.jp$/.test(d)) dom[d] = byKey[k];
+  };
+  sem.v.slice(sem.head + 1).forEach(r => put(sem.get(r, 'メールアドレス'), sem.get(r, '会社名')));
+  logs.filter(l => l.type === 'mail' && l.extra.to).forEach(l => put(l.extra.to, l.company));
+  if (!Object.keys(addr).length) return 0;
+  const seen = JSON.parse(up.getProperty('inboxSeen') || '[]');
+  let n = 0;
+  GmailApp.search('in:inbox newer_than:7d -from:me -from:writeup.co.jp -from:(mailer-daemon OR postmaster)', 0, 50).forEach(th => th.getMessages().forEach(m => {
+    const id = m.getId(); if (seen.indexOf(id) >= 0) return;
+    seen.push(id);
+    const from = String(m.getFrom()), em = ((from.match(/<([^>]+)>/) || [])[1] || from).trim().toLowerCase();
+    const deal = addr[em] || dom[em.split('@')[1] || ''];
+    if (!deal) return;
+    const body = String(m.getPlainBody() || '').split(/\n(?:>|-----|On .+wrote:|20\d\d[\/年].+(?:書きました|wrote))/)[0];
+    logAdd_('inbox', deal.row, deal.company, String(m.getSubject() || '（件名なし）').slice(0, 200), '', email, 'open', {
+      from: from.slice(0, 120), snippet: clip_(body, 220), date: Utilities.formatDate(m.getDate(), TZ, "yyyy-MM-dd'T'HH:mm"),
+      url: 'https://mail.google.com/mail/u/0/#inbox/' + th.getId(), title: '返信を受信', src: 'Gmail' });
+    n++;
+  }));
+  up.setProperty('inboxSeen', JSON.stringify(seen.slice(-400)));
+  return n;
+}
+/** 受信した返信：次回アクションにする / 対応済みにする */
+function inboxAct_(email, req) {
+  const l = logs_().find(x => x.id === req.id && x.type === 'inbox');
+  if (!l) throw new Error('not_found');
+  if (req.action === 'next') updateDeal_(email, { row: l.row, company: l.company, na: ('返信に対応：' + l.text).slice(0, 80), due: today_() });
+  return logSet_(l.id, 'status', 'done');
+}
+
 /* ---------- AIの提案（議事録から次回アクションの案）。採用・不採用は人が選ぶ ---------- */
 function propose_(email, req, quiet) {
   const row = Number(req.row), c = dealCtx_(row, req.company);
@@ -518,5 +637,6 @@ function setup() {
   Logger.log(add(SH.seminar, 'タイムスタンプ', 'アポ獲得日'));
   logSheet_();
   GmailApp.getAliases();
+  DriveApp.getRootFolder();
   Logger.log('準備できました');
 }
