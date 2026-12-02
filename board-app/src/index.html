@@ -400,6 +400,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfform textarea,.pfform input:not([type=checkbox]),.pfform select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink)}
 .pfform fieldset{border:1px solid var(--line);border-radius:6px;padding:6px 10px;display:flex;flex-wrap:wrap;gap:4px 12px;margin:0}.pfform legend{font-weight:700;color:var(--mute);padding:0 4px}
 .pfck{display:flex;align-items:center;gap:4px;color:var(--ink)}
+.pfdetail summary{cursor:pointer;font-size:12.5px;font-weight:700;color:var(--accent)}.pfdtext{font-size:13px;margin-top:6px;padding:8px 10px;background:var(--sunken);border-radius:6px;overflow-wrap:anywhere}
+.pfaddc{margin-bottom:14px;max-width:560px}.pfaddc h3{margin:0;font-size:15px}
 .pfdone summary{cursor:pointer;font-size:12px;color:var(--mute)}.pfdrow{padding:2px 0}
 </style>
 </head>
@@ -713,7 +715,7 @@ function columns(list){
 
 /* ============ 描画 ============ */
 function render(){
-  if(S.view==="portfolio" && S.pfEdit && !S.pfForce && document.querySelector("#main .pfform")) return; // 状況の入力中は描き直さない
+  if(S.view==="portfolio" && (S.pfEdit||S.pfAdd) && !S.pfForce && document.querySelector("#main .pfform")) return; // 状況の入力中は描き直さない
   const main=$("#main");
   const sx=main.querySelector(".board")?.scrollLeft||0;
   let html="";
@@ -1884,8 +1886,9 @@ function pfData(){ return (S.portfolio && Array.isArray(S.portfolio.groups)) ? S
 function viewPortfolio(){
   if(S.me!=="kitahara") return topBar("プロジェクト進捗","")+'<div class="content"><div class="empty">このページは北原さん専用です。</div></div>';
   const pf=pfData(), wk=addDays(-7);
-  let h=topBar("プロジェクト進捗","北原さん専用。白石さん・小口さんと進めているプロジェクトの、タスクと今の状況をまとめています。「状況を更新」で、状況・次の一手・山場の日を書けます。");
+  let h=topBar("プロジェクト進捗","北原さん専用。白石さん・小口さんと進めているプロジェクトの、タスクと今の状況をまとめています。「状況を更新」で、詳細・状況・次の一手・山場の日を書けます。", S.pfAdd?'':'<button class="btn primary" type="button" data-act="pfAdd">＋ プロジェクトを追加</button>');
   h+='<div class="content">';
+  if(S.pfAdd) h+=pfAddForm(pf);
   pf.groups.forEach(g=>{ h+='<section class="pfgrp"><h2>'+esc(g.name)+'</h2><div class="pfgrid">'+(g.items||[]).map(it=>pfCard(it,wk)).join("")+'</div></section>'; });
   return h+'</div>';
 }
@@ -1898,6 +1901,7 @@ function pfCard(it,wk){
   const tot=open.length+done.length, pct=tot?Math.round(done.length/tot*100):0;
   const st=PF_ST[it.status||""]||PF_ST[""], editing=S.pfEdit===it.id;
   let c='<article class="pfcard"><header><h3>'+esc(it.name)+'</h3><span class="chip" style="background:'+st[1]+';color:#fff">'+st[0]+'</span><span class="spacer"></span>'+(it.updatedAt?'<span class="sub">更新 '+esc(fmtDate(String(it.updatedAt).slice(0,10)))+'</span>':'')+'</header>';
+  if(!editing && it.detail) c+='<details class="pfdetail"'+(S.pfOpen&&S.pfOpen[it.id]?' open':'')+' data-pfdet="'+esc(it.id)+'"><summary>プロジェクトの詳細</summary><div class="pfdtext">'+pfText(it.detail)+'</div></details>';
   c+= editing ? pfForm(it) : '<dl class="pfinfo"><dt>今の状況</dt><dd>'+(it.summary?esc(it.summary).replace(/\n/g,"<br>"):'<span class="sub">未記入</span>')+'</dd><dt>次の一手</dt><dd>'+(it.next?esc(it.next):'<span class="sub">未記入</span>')+(it.milestone?' <span class="chip">山場 '+esc(fmtDate(it.milestone))+'</span>':'')+'</dd></dl>';
   c+='<div class="pfnums"><span><b>'+open.length+'</b>未完了</span><span'+(od.length?' style="color:var(--danger)"':'')+'><b'+(od.length?' style="color:var(--danger)"':'')+'>'+od.length+'</b>期限切れ</span><span><b>'+doneWk.length+'</b>この1週間の完了</span><span><b>'+pct+'%</b>完了率</span></div><div class="pfbar" aria-hidden="true"><i style="width:'+pct+'%"></i></div>';
   c+= open.length ? '<div class="prows">'+sortTasks(open).slice(0,8).map(projRow).join("")+'</div>'+(open.length>8?'<div class="sub">ほか '+(open.length-8)+'件（「ボードで開く」で全部見られます）</div>':'') : '<div class="empty" style="padding:10px">未完了のタスクはありません</div>';
@@ -1909,18 +1913,53 @@ function pfCard(it,wk){
 }
 function pfForm(it){
   return '<div class="pfform">'+
+   '<label>名前<input id="pfName" value="'+esc(it.name||"")+'"></label>'+
+   '<label>プロジェクトの詳細<textarea id="pfDetail" rows="5" placeholder="目的・ゴール、関係者、決まっていること、資料のURLなど">'+esc(it.detail||"")+'</textarea></label>'+
    '<label>状況<select id="pfSt">'+Object.entries(PF_ST).map(([k,v])=>'<option value="'+k+'"'+((it.status||"")===k?' selected':'')+'>'+v[0]+'</option>').join("")+'</select></label>'+
    '<label>今の状況<textarea id="pfSum" rows="3">'+esc(it.summary||"")+'</textarea></label>'+
    '<label>次の一手<input id="pfNext" value="'+esc(it.next||"")+'"></label>'+
    '<label>山場の日<input id="pfMs" type="date" value="'+esc(it.milestone||"")+'"></label>'+
    '<fieldset><legend>つなげるボードのプロジェクト</legend>'+S.projects.map(p=>'<label class="pfck"><input type="checkbox" class="pfPj" value="'+esc(p.id)+'"'+((it.projects||[]).includes(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join("")+'</fieldset>'+
-   '<div class="pfact"><button class="btn primary small" type="button" data-act="pfSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfCancel">やめる</button></div></div>';
+   '<div class="pfact"><button class="btn primary small" type="button" data-act="pfSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfCancel">やめる</button><span class="spacer"></span><button class="btn small" type="button" data-act="pfRemove" data-id="'+esc(it.id)+'">このページから外す</button></div></div>';
+}
+function pfText(t){ return esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g,"<br>"); }
+function pfAddForm(pf){
+  return '<div class="pfcard pfaddc"><h3>プロジェクトを追加</h3><div class="pfform">'+
+   '<label>名前<input id="pfnName" placeholder="例：〇〇の立ち上げ"></label>'+
+   '<label>グループ<select id="pfnGroup">'+pf.groups.map((g,i)=>'<option value="'+i+'">'+esc(g.name)+'</option>').join("")+'<option value="new">＋ 新しいグループ…</option></select></label>'+
+   '<label>新しいグループの名前（「新しいグループ」を選んだとき）<input id="pfnGroupName" placeholder="例：佐藤さん関連"></label>'+
+   '<label>プロジェクトの詳細<textarea id="pfnDetail" rows="4" placeholder="目的・ゴール、関係者、決まっていること、資料のURLなど"></textarea></label>'+
+   '<label>ボードのプロジェクト<select id="pfnLink"><option value="__new">新しく作る（同じ名前で）</option>'+S.projects.map(p=>'<option value="'+esc(p.id)+'">既存：'+esc(p.name)+'</option>').join("")+'</select></label>'+
+   '<div class="pfact"><button class="btn primary small" type="button" data-act="pfAddSave">追加する</button><button class="btn small" type="button" data-act="pfAddCancel">やめる</button></div></div></div>';
+}
+async function pfAddSave(){
+  const name=(($("#pfnName")||{}).value||"").trim(); if(!name){ toast("名前を入れてください"); return; }
+  const pf=JSON.parse(JSON.stringify(pfData())); const gsel=($("#pfnGroup")||{}).value;
+  let g;
+  if(gsel==="new"){ const gn=(($("#pfnGroupName")||{}).value||"").trim(); if(!gn){ toast("新しいグループの名前を入れてください"); return; } g={name:gn, items:[]}; pf.groups.push(g); }
+  else g=pf.groups[Number(gsel)]||pf.groups[0];
+  const link=($("#pfnLink")||{}).value||"__new";
+  const id="pf"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  try{
+    let pid=link;
+    if(link==="__new"){ pid=id; const now=nowIso(); await S.db.doc("projects/"+pid).set({name, desc:"", color:"#1e5aa6", owner:S.me, archived:false, createdAt:now, updatedAt:now, createdBy:S.me}); }
+    (g.items=g.items||[]).push({id, name, projects:[pid], detail:($("#pfnDetail")||{}).value||"", status:"", updatedAt:nowIso()});
+    await S.db.doc("config/portfolio").set({groups:pf.groups, updatedAt:nowIso(), updatedBy:S.me});
+    S.portfolio={groups:pf.groups}; S.pfAdd=false; toast("「"+name+"」を追加しました"); pfRender();
+  }catch(e){ writeFail(e); }
+}
+async function pfRemove(id){
+  const pf=JSON.parse(JSON.stringify(pfData()));
+  pf.groups.forEach(g=>{ g.items=(g.items||[]).filter(x=>x.id!==id); });
+  pf.groups=pf.groups.filter(g=>(g.items||[]).length);
+  try{ await S.db.doc("config/portfolio").set({groups:pf.groups, updatedAt:nowIso(), updatedBy:S.me}); S.portfolio={groups:pf.groups}; S.pfEdit=null; toast("このページから外しました（ボードのプロジェクトとタスクはそのまま）"); pfRender(); }catch(e){ writeFail(e); }
 }
 function pfRender(){ S.pfForce=true; try{ render(); } finally { S.pfForce=false; } }
 async function pfSave(id){
   const pf=JSON.parse(JSON.stringify(pfData())); let it=null;
   pf.groups.forEach(g=>(g.items||[]).forEach(x=>{ if(x.id===id) it=x; }));
   if(!it) return;
+  const nm2=(($("#pfName")||{}).value||"").trim(); if(nm2) it.name=nm2; it.detail=($("#pfDetail")||{}).value||"";
   it.status=($("#pfSt")||{}).value||""; it.summary=($("#pfSum")||{}).value||""; it.next=($("#pfNext")||{}).value||""; it.milestone=($("#pfMs")||{}).value||"";
   it.projects=[...document.querySelectorAll(".pfPj:checked")].map(x=>x.value); it.updatedAt=nowIso();
   try{ await S.db.doc("config/portfolio").set({groups:pf.groups, updatedAt:nowIso(), updatedBy:S.me}); S.portfolio={groups:pf.groups}; S.pfEdit=null; toast("保存しました"); pfRender(); }catch(e){ writeFail(e); }
@@ -2603,6 +2642,10 @@ document.addEventListener("click", async e=>{
     case "pfEdit": S.pfEdit=el.dataset.id; pfRender(); break;
     case "pfCancel": S.pfEdit=null; pfRender(); break;
     case "pfSave": pfSave(el.dataset.id); break;
+    case "pfAdd": S.pfAdd=true; pfRender(); break;
+    case "pfAddCancel": S.pfAdd=false; pfRender(); break;
+    case "pfAddSave": pfAddSave(); break;
+    case "pfRemove": pfRemove(el.dataset.id); break;
     case "pfNew": { if(!S.me){ openWhoModal(); break; } const keep=S.project; S.project=el.dataset.id||""; openForm(null); S.project=keep; break; }
     case "rmTask": rmTask(el.dataset.id); break;
     case "rmDonePast": rmDonePast(); break;
@@ -2669,6 +2712,8 @@ document.addEventListener("change", e=>{
 });
 $("#menuBtn").addEventListener("click", ()=>$("#side").classList.toggle("open"));
 boot();
+
+document.addEventListener("toggle", e=>{ const d=e.target; if(d && d.dataset && d.dataset.pfdet){ S.pfOpen=S.pfOpen||{}; S.pfOpen[d.dataset.pfdet]=d.open; } }, true);
 </script>
 </body>
 </html>
