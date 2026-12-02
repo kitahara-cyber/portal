@@ -90,6 +90,7 @@ dl.facts dt{color:var(--sub)}dl.facts dd{margin:0}
 .b-att{background:#2E8B57}.b-abs{background:#B8BEC8}.b-unk{background:#E5A43A}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--sub);flex-wrap:wrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+tr.total td{border-top:2px solid #C9CDD3;font-weight:700}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#1A1D21;color:#fff;padding:12px 18px;border-radius:10px;font-size:14px;opacity:0;pointer-events:none;transition:.2s;max-width:90vw;z-index:20;line-height:1.5}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 .modal-bg{position:fixed;inset:0;background:rgba(20,22,26,.45);display:flex;align-items:center;justify-content:center;padding:16px;z-index:10}
@@ -198,7 +199,7 @@ function nav() {
     ${item('board', '見込みボード')}
     ${item('inbox', '受信（お客様の返信）', inboxList().length ? `<span class="badge">${inboxList().length}</span>` : '')}
     <div class="navgroup">数字</div>
-    ${item('teiryo', '定量（日別・チーム）')}
+    ${item('teiryo', '定量（週別・チーム）')}
     ${item('seminar', 'セミナー（開催日別）')}
     <div class="navgroup">設定</div>
     ${item('connect', 'Google・AI連携')}
@@ -376,20 +377,34 @@ function viewDetail() {
     </div></div>`;
 }
 
+// 週は月曜はじまり。S.week は今週から何週前か（0＝今週）
+const monOf = d => addDays(d, -((new Date(d + 'T00:00:00').getDay() + 6) % 7));
+const weekDays = mon => Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+function weekTotals(days) {
+  const a = [0, 1, 2].map(i => sum(days.map(d => actOn(d)[i])));
+  return { call: a[0], conn: a[1], shu: a[2], apps: sum(days.map(appsOn)), attend: sum(days.map(attendOn)), apo: sum(days.map(apoOn)), meet: sum(days.map(d => DATA.mdays[d] || 0)) };
+}
+const tRow = (label, t, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="n">${t.call || '—'}</td><td class="n">${t.conn || '—'}</td><td class="n">${t.call ? pct(t.conn, t.call) : '—'}</td><td class="n">${t.apps}</td><td class="n">${t.attend}</td><td class="n">${t.apo}</td><td class="n">${t.meet}</td></tr>`;
 function viewTeiryo() {
-  const days = []; for (let i = 0; i < 14; i++) days.push(addDays(TODAY, -i));
-  const rows = days.map(d => { const a = actOn(d);
-    return `<tr class="${d === TODAY ? 'today' : ''}"><td>${md(d)}（${wd(d)}）</td><td class="n">${a[0] || '—'}</td><td class="n">${a[1] || '—'}</td><td class="n">${a[0] ? pct(a[1], a[0]) : '—'}</td><td class="n">${appsOn(d)}</td><td class="n">${attendOn(d)}</td><td class="n">${apoOn(d)}</td><td class="n">${DATA.mdays[d] || 0}</td></tr>`; }).join('');
-  const week = days.slice(0, 7), wsum = i => sum(week.map(d => actOn(d)[i]));
+  const off = S.week || 0, thisMon = monOf(TODAY), mon = addDays(thisMon, -7 * off), week = weekDays(mon), sun = week[6];
+  const label = off === 0 ? '今週' : off === 1 ? '先週' : `${off}週前`;
+  const rows = week.map(d => d > TODAY ? `<tr class="small"><td>${md(d)}（${wd(d)}）</td><td class="n" colspan="7">—</td></tr>` : tRow(`${md(d)}（${wd(d)}）`, weekTotals([d]), d === TODAY ? 'today' : '')).join('')
+    + tRow('<b>週の合計</b>', weekTotals(week.filter(d => d <= TODAY)), 'total');
+  const weeks = Array.from({ length: 8 }, (_, i) => addDays(thisMon, -7 * i));
+  const wrows = weeks.map((m, i) => tRow(`<button type="button" class="link" data-act="week" data-w="${i}">${md(m)}〜${md(addDays(m, 6))}</button>${i === 0 ? '（今週）' : ''}`, weekTotals(weekDays(m).filter(d => d <= TODAY)), i === off ? 'today' : '')).join('');
+  const wsum = i => sum(week.map(d => actOn(d)[i]));
   const people = Array.from(new Set([].concat(DATA.members, ...week.map(d => Object.keys(DATA.act[d] || {}))))).filter(Boolean);
   const prow = people.map(p => { const t = [0, 0, 0, 0]; week.forEach(d => ((DATA.act[d] || {})[p] || [0, 0, 0, 0]).forEach((x, i) => t[i] += x));
     return `<tr><td>${esc(p)}</td><td class="n">${t[0]}</td><td class="n">${t[1]}</td><td class="n">${pct(t[1], t[0])}</td><td class="n">${t[2]}</td><td class="n">${sum(week.map(d => (DATA.daily[d] || {})[p] || 0))}</td><td class="n">${sum(week.map(d => (DATA.apo[d] || {})[p] || 0))}</td></tr>`; }).join('');
   const mine = (DATA.act[TODAY] || {})[who()] || [0, 0, 0, 0];
   return `<div class="wrap">
-    <div class="head"><div><div class="eyebrow">チームで記入 ・ その日に何件取れたか</div><h1>定量（日別・チーム）</h1></div>
+    <div class="head"><div><div class="eyebrow">チームで記入 ・ その日に何件取れたか</div><h1>定量（週別・チーム）</h1></div>
       <button type="button" class="btn p" data-act="report">日報用にコピー</button></div>
+    <div class="tools" style="margin-bottom:12px"><button type="button" class="btn" data-act="week" data-w="${off + 1}">← 前の週</button>
+      <b style="font-size:15px">${label}　${md(mon)}（月）〜${md(sun)}（日）</b>
+      <button type="button" class="btn" data-act="week" data-w="${Math.max(0, off - 1)}" ${off === 0 ? 'disabled' : ''}>次の週 →</button>${off ? '<button type="button" class="btn" data-act="week" data-w="0">今週に戻る</button>' : ''}</div>
     <div class="kpis k6">
-      <div class="kpi"><div class="k">直近7日 架電</div><div class="v">${wsum(0)}</div></div><div class="kpi"><div class="k">通電</div><div class="v">${wsum(1)}</div></div>
+      <div class="kpi"><div class="k">${label} 架電</div><div class="v">${wsum(0)}</div></div><div class="kpi"><div class="k">通電</div><div class="v">${wsum(1)}</div></div>
       <div class="kpi"><div class="k">通電率</div><div class="v">${pct(wsum(1), wsum(0))}</div></div><div class="kpi"><div class="k">セミナー集客</div><div class="v">${sum(week.map(appsOn))}</div></div>
       <div class="kpi"><div class="k">セミナー参加</div><div class="v">${sum(week.map(attendOn))}</div></div><div class="kpi"><div class="k">商談アポ獲得</div><div class="v" style="color:var(--green)">${sum(week.map(apoOn))}</div></div>
     </div>
@@ -399,9 +414,11 @@ function viewTeiryo() {
         <label class="field">セミナー集客数<input type="number" min="0" id="t-shu" value="${mine[2]}"></label><label class="field">資料送付数<input type="number" min="0" id="t-doc" value="${mine[3]}"></label>
         <button type="button" class="btn p" data-act="t-save">保存</button>
       </div><div class="small" style="margin-top:8px">スプシ「活動入力」の今日の${esc(who())}さんの行に入ります。商談アポはスプシ（セミナー申込フォーム）の「アポ獲得日」から数えます。</div></section>` : '<p class="small" style="margin:0">今日の数字を入れるときは、左の「表示する人」でメンバーを選んでください。</p>'}
-    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>日別（チーム合計）</h2><p>架電・通電は「活動入力」、セミナー集客は申込フォームの申込日、参加は開催日、商談アポ獲得は「アポ獲得日」、商談日は「商談獲得日」から数えています。</p></div>
+    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>日別（チーム合計・${label}）</h2><p>架電・通電は「活動入力」、セミナー集客は申込フォームの申込日、参加は開催日、商談アポ獲得は「アポ獲得日」、商談日は「商談獲得日」から数えています。</p></div>
       <div class="scroll"><table><thead><tr><th>日付</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th><th class="n">商談日</th></tr></thead><tbody>${rows}</tbody></table></div></section>
-    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>担当者別（直近7日）</h2></div>
+    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>週別（チーム合計・直近8週）</h2><p>月曜〜日曜で区切っています。週を押すと、上の表がその週になります。</p></div>
+      <div class="scroll"><table><thead><tr><th>週</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th><th class="n">商談日</th></tr></thead><tbody>${wrows}</tbody></table></div></section>
+    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>担当者別（${label}）</h2></div>
       <div class="scroll"><table><thead><tr><th>担当</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">集客（活動入力）</th><th class="n">申込（紹介元）</th><th class="n">商談アポ獲得</th></tr></thead><tbody>${prow}</tbody></table></div></section>
   </div>`;
 }
@@ -552,6 +569,7 @@ document.addEventListener('click', e => {
     case 'dsave': act(dealReq(d, { na: $('dna').value, due: $('ddue').value }), savedMsg); return;
     case 'ddone': act({ op: 'complete', row: d.id, company: d.company }, '完了にしました。次にやることを書いてください'); return;
     case 'propose': act({ op: 'propose', row: d.id, company: d.company }, 'AI の提案を作りました'); return;
+    case 'week': S.week = +t.dataset.w; break;
     case 'f-over': S.onlyOverdue = !S.onlyOverdue; break;
     case 'f-blank': S.onlyBlank = !S.onlyBlank; break;
     case 'notice-done': act({ op: 'notice', id: t.dataset.n }, '確認済みにしました'); return;
