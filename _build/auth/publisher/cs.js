@@ -1,0 +1,38 @@
+// 社内ポータル（cs-internal/）に足す部品（portal-publisher が埋め込む）
+// ・「顧客ポータル」の一覧で、パスワードを表示しない
+// ・場所（c/5502/ など）を押すと、パスワードの入力なしでお客様のページを開く（代理ログイン）
+// ・「コピー」は、未登録なら初回登録用のURL、登録済みならログイン画面のURLをコピーする
+(()=>{const PLACE=/^(c\/\d+\/|acronet\/|aiclick\/)$/,PATH=/^\/(c\/\d+\/|acronet\/|aiclick\/)(.*)$/,PWLIKE=/^[A-Za-z0-9][\w.\-]{5,40}$/;
+const pwOf=new WeakMap(),placeOf=new WeakMap();let reg=null;
+const csPw=()=>{try{return sessionStorage.getItem(SK)}catch(_){return null}};
+const leafText=el=>el.children.length===0?(el.textContent||"").trim():"";
+async function loadReg(){if(reg||!csPw())return;reg=new Set();try{const r=await fetch("/api/ops",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw()})});if(r.ok)for(const a of (await r.json()).accounts)reg.add(a.place)}catch(_){}
+ document.querySelectorAll("[data-pp-state]").forEach(b=>{b.textContent=reg.has(b.dataset.ppState)?"登録済み":"未登録"})}
+async function go(place,rest,hash,pw){const plain="/"+place+(rest||"")+(hash||"");try{if(!csPw())return plain;
+ const r=await fetch("/api/proxy",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw(),place,candidates:pw?[pw]:[]})});const d=await r.json();
+ return d.ticket?"/"+place+(rest||"")+"#proxy="+d.ticket:plain}catch(_){return plain}}
+const openTab=(place,rest,hash,pw)=>{const w=window.open0("about:blank");go(place,rest,hash,pw).then(u=>{if(w)w.location.href=u;else location.href=u})};
+// 一覧の1行を整える: 場所の札を見つけ、同じ行のパスワードの札を隠す
+function scan(){for(const el of document.querySelectorAll("#app *")){if(el.dataset.pp||!PLACE.test(leafText(el)))continue;el.dataset.pp="1";const place=leafText(el);
+  let row=el.parentElement;for(let i=0;i<3&&row&&!row.querySelector("button");i++)row=row.parentElement;row=row||el.parentElement;
+  let pw="";for(const x of row.querySelectorAll("*")){const t=leafText(x);if(x===el||!t||PLACE.test(t)||!PWLIKE.test(t)||x.tagName==="BUTTON")continue;if(x.className!==el.className)continue;
+   pw=t;x.dataset.ppState=place;x.textContent=reg?(reg.has(place)?"登録済み":"未登録"):"…";break}
+  pwOf.set(el,pw);placeOf.set(row,{place,pw});
+  el.style.cursor="pointer";el.style.textDecoration="underline";el.title="パスワードなしでお客様のページを開く";el.setAttribute("role","link");el.tabIndex=0;
+  for(const b of row.querySelectorAll("button"))if(leafText(b)==="コピー"){placeOf.set(b,{place,pw})}}
+ if(document.querySelector("[data-pp]"))loadReg()}
+document.addEventListener("click",e=>{const t=e.target;if(!t||!t.closest)return;
+ const chip=t.closest("[data-pp]");
+ if(chip){e.preventDefault();e.stopPropagation();openTab(leafText(chip),"","",pwOf.get(chip));return}
+ const btn=t.closest("button");const info=btn&&placeOf.get(btn);
+ if(info){e.preventDefault();e.stopPropagation();const registered=reg&&reg.has(info.place);
+  const text=registered||!info.pw?"インサイトセールス ポータル（ログイン）\n"+location.origin+"/":"インサイトセールス ポータル（初回のご登録）\n"+location.origin+"/#first="+encodeURIComponent(info.pw);
+  navigator.clipboard.writeText(text).then(()=>{const o=btn.textContent;btn.textContent="コピーしました";setTimeout(()=>{btn.textContent=o},1500)});return}
+ // ふつうのリンクでお客様のページへ行くときも代理ログインにする
+ const a=t.closest("a[href]");if(a&&e.button===0){const m=parse(a.getAttribute("href"));if(m){e.preventDefault();e.stopPropagation();
+  if(a.target==="_blank"||e.metaKey||e.ctrlKey)openTab(m.place,m.rest,m.hash);else go(m.place,m.rest,m.hash).then(u=>{location.href=u})}}},true);
+function parse(h){try{const u=new URL(h,location.href);let p=u.pathname;if(/github\.io$/.test(u.hostname))p=p.replace(/^\/portal/,"");else if(u.origin!==location.origin)return null;const m=PATH.exec(p);return m?{place:m[1],rest:m[2]+u.search,hash:u.hash}:null}catch(_){return null}}
+window.open0=window.open.bind(window);
+window.open=function(u,...rest){const m=u&&parse(String(u));if(!m)return window.open0(u,...rest);const w=window.open0("about:blank",...rest);go(m.place,m.rest,m.hash).then(x=>{if(w)w.location.href=x;else location.href=x});return w};
+new MutationObserver(()=>{clearTimeout(scan.t);scan.t=setTimeout(scan,150)}).observe(document.documentElement,{childList:true,subtree:true});scan();
+})();

@@ -167,9 +167,35 @@ const H = {
     await noticeChanged(acc.email).catch(e => console.error('mail', e.name));
     return { ok: true };
   },
+  // 社内ポータルからの代理ログイン: 社内ポータルのパスワードで、お客様のページを開く1回かぎりの券を出す
+  // 未登録のお客様は API が鍵を持たないので、社内ポータルの画面にある値(candidates)からご案内したパスワードを探す
+  async proxy({ password, place, candidates }, ip) {
+    await limit('ops#all', 600); await limit(`ops#${ip}`, 120);
+    const R = await routes();
+    if (R[rid(String(password || ''))]?.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
+    place = String(place || '');
+    const route = Object.values(R).find(r => r.p === place);
+    if (!route || !isCustomer(place)) throw new Fail(404, 'no_place', 'このお客様のページは見つかりません。');
+    const acc = await getAcc(place);
+    let keys = acc ? keysOf(acc) : undefined;
+    if (!keys) { const c = (Array.isArray(candidates) ? candidates : []).slice(0, 30).find(c => typeof c === 'string' && c.length <= 128 && R[rid(c)]?.p === place); if (c) keys = [c]; }
+    if (!keys) return { manual: true };
+    const ticket = crypto.randomBytes(24).toString('base64url');
+    await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `TICKET#${crypto.createHash('sha256').update(ticket).digest('hex')}` }, UpdateExpression: 'SET place = :p, sk = :k, #keys = :ks, #t = :ttl', ExpressionAttributeNames: { '#t': 'ttl', '#keys': 'keys' }, ExpressionAttributeValues: { ':p': place, ':k': route.k, ':ks': keys, ':ttl': now() + 60 } }));
+    console.log(JSON.stringify({ event: 'proxy', place, registered: !!acc }));
+    return { ticket, registered: !!acc };
+  },
+  // 券を鍵に替える（60秒・1回だけ）
+  async ticket({ ticket }) {
+    await limit('ticket#all', 600);
+    const pk = `TICKET#${crypto.createHash('sha256').update(String(ticket || '')).digest('hex')}`;
+    let r; try { r = (await db.send(new DeleteCommand({ TableName: TABLE, Key: { pk }, ConditionExpression: 'attribute_exists(pk)', ReturnValues: 'ALL_OLD' }))).Attributes; } catch { r = undefined; }
+    if (!r || r.ttl <= now()) throw new Fail(400, 'expired', 'この入口は使えません。社内ポータルからもう一度開いてください。');
+    return { p: r.place, k: r.sk, keys: r.keys };
+  },
   // 運営の一覧（社内ポータルのパスワードで開く）
   async ops({ password }, ip) {
-    await limit('ops#all', 60); await limit(`ops#${ip}`, 10);
+    await limit('ops#all', 600); await limit(`ops#${ip}`, 60);
     const r = (await routes())[rid(String(password || ''))];
     if (!r || r.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
     const items = []; let ExclusiveStartKey;

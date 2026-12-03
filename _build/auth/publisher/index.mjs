@@ -3,6 +3,7 @@
 // ・お客様のページの入力画面に、API へ照合しに行く部品を足す
 // ・r/（パスワード→場所の対応表）はサイトに置かず、routes.json として S3 にだけ置く
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, ScanCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
@@ -30,22 +31,12 @@ function rekey(html, oldPw, newPw) {
   return html.slice(0, m.index + 8) + NP + html.slice(m.index + m[0].length);
 }
 
-// 入力画面の送信を横取りして API で照合し、返ってきた鍵でページを開く
-const gateScript = place => `${MARK}
-(()=>{const PL=${JSON.stringify(place)};let busy=false;
-document.addEventListener("submit",async e=>{const f=e.target;if(!f||f.id!=="gf"||typeof unlock!=="function"||typeof tryPw!=="function")return;
- e.preventDefault();e.stopPropagation();if(busy)return;busy=true;
- const pw=document.getElementById("pw").value,btn=document.getElementById("go"),err=document.getElementById("err");btn.disabled=true;err.textContent="確認しています…";
- try{const r=await fetch("/api/unlock",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({place:PL,password:pw})});const d=await r.json().catch(()=>({}));
-  if(d.needRegister){try{sessionStorage.setItem("portal-init",pw)}catch(_){}location.href="/?first=1";return}
-  if(!r.ok)throw new Error(d.message||"パスワードが違います。もう一度入力してください。");
-  for(const k of d.keys){try{await unlock(k);busy=false;return tryPw(k,false)}catch(_){}}
-  throw new Error("ページの準備中です。1〜2分置いてから、もう一度お試しください。")}
- catch(x){err.textContent=x.message;btn.disabled=false;busy=false}},true)
-// ログイン直後は鍵が2本あることがある（公開の反映待ち）。ページ自身が試さない方の鍵をここで試す
-(async()=>{try{const own=sessionStorage.getItem(SK);for(const k of JSON.parse(sessionStorage.getItem("portal-keys")||"[]")){if(k===own)continue;try{await unlock(k);if(document.getElementById("gate"))tryPw(k,true);return}catch(_){}}}catch(_){}})();
-})();
-</script>`;
+const here = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
+const GATE_JS = here('./gate.js'), CS_JS = here('./cs.js');
+// お客様のページの入力画面に足す部品（gate.js）と、社内ポータルに足す部品（cs.js）
+const gateScript = place => `${MARK}\n${GATE_JS.replaceAll('__PLACE__', place)}</script>`;
+const CS_MARK = '<script data-portal-proxy>';
+const csScript = `${CS_MARK}\n${CS_JS}</script>`;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -72,6 +63,11 @@ export const handler = async () => {
   const used = {}, errors = {};
   for (const name of Object.keys(files)) {
     if (!name.endsWith('.html')) continue;
+    if (name.startsWith('cs-internal/')) {
+      let h = strFromU8(files[name]);
+      if (RX.test(h) && h.includes('id="gf"') && !h.includes(CS_MARK)) { const i = h.lastIndexOf('</body>'); files[name] = strToU8(i < 0 ? h + csScript : h.slice(0, i) + csScript + '\n' + h.slice(i)); }
+      continue;
+    }
     const place = places.find(p => name.startsWith(p)); if (!place) continue;
     let html = strFromU8(files[name]);
     if (!RX.test(html) || !html.includes('id="gf"')) continue;

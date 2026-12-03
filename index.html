@@ -57,8 +57,10 @@ document.getElementById('to-first').addEventListener('click',()=>PA.show('first'
 PA.form('f-login',async v=>PA.open(await PA.api('login',v)));
 PA.form('f-first',async v=>{const d=await PA.api('enter',v);if(d.needRegister){init=v.password;PA.show('register')}else PA.open(d)});
 PA.form('f-register',async v=>{PA.same(v);PA.open(await PA.api('register',{password:init,email:v.email,newPassword:v.newPassword}))});
-// 各ページの入力画面から、登録のために送られてきたとき
-try{const p=sessionStorage.getItem('portal-init');if(p&&/first=1/.test(location.search)){sessionStorage.removeItem('portal-init');init=p;PA.show('register')}}catch(_){}
+// 初回登録用のURL（#first=ご案内したパスワード）で来たとき。社内ポータルの「コピー」と、各ページの入力画面から来る
+const fm=location.hash.match(/first=([^&]+)/);
+if(fm){history.replaceState(null,'',location.pathname);const pw=decodeURIComponent(fm[1]);
+ PA.api('enter',{password:pw}).then(d=>{if(d.needRegister){init=pw;PA.show('register')}else PA.open(d)}).catch(x=>{document.querySelector('#f-login .err').textContent=x.message});}
 })();
 </script>
 </body></html>
