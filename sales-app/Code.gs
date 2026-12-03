@@ -498,11 +498,12 @@ function syncMine_(email, force) {
   up.setProperty('syncAt', String(Date.now()));
   const t = table_(SH.deals), logs = logs_(), sem = table_(SH.seminar);
   // 案件の一覧（同じ会社が複数行あるときは、商談日の新しい行を使う）
-  const byKey = {};
+  const byKey = {}, om = ownerMap_();
   t.v.slice(t.head + 1).forEach((r, i) => {
     const co = t.get(r, '社名').trim(), k = normCo_(co);
     if (!co || k.length < 2) return;
-    const d = { row: t.head + 2 + i, company: co, key: k, date: isoOf_(t.get(r, '商談日')), empty: !t.get(r, '商談議事録').trim() };
+    const d = { row: t.head + 2 + i, company: co, key: k, date: isoOf_(t.get(r, '商談日')), empty: !t.get(r, '商談議事録').trim(),
+      owner: staff_(t.get(r, '担当')) || guessOwner_(co, t.get(r, '次回アクション内容') + t.get(r, '理由'), om) || '' };
     if (!byKey[k] || d.date >= byKey[k].date) byKey[k] = d;
   });
   const res = { minutes: 0, inbox: 0, errors: [] };
@@ -579,6 +580,7 @@ function syncInbox_(email, logs, byKey, sem) {
   const seen = JSON.parse(up.getProperty('inboxSeen') || '[]');
   const since = Date.now() - 14 * 864e5;
   const isMine = m => String(m.getFrom()).toLowerCase().indexOf(email) >= 0;
+  const qualify = inboxRule_(email, logs);
   let n = 0;
   // スレッドごとに見る：本人が最後に送ったあとに届いた、案件の会社からのメールのうち「いちばん新しい1通」だけを記録する。
   // 本人がもう返信しているスレッドや、14日より前のメールは記録しない（スレッドの古いメールまで拾わない）。
@@ -595,7 +597,7 @@ function syncInbox_(email, logs, byKey, sem) {
       const d = addr[em] || dom[em.split('@')[1] || ''];
       if (d && (!pick || t > pick.getDate().getTime())) { pick = m; deal = d; }
     });
-    if (!pick) return;
+    if (!pick || !qualify(ms, deal)) return;
     const from = String(pick.getFrom());
     const body = String(pick.getPlainBody() || '').split(/\n(?:>|-----|On .+wrote:|20\d\d[\/年].+(?:書きました|wrote))/)[0];
     logAdd_('inbox', deal.row, deal.company, String(pick.getSubject() || '（件名なし）').slice(0, 200), '', email, 'open', {
@@ -604,13 +606,26 @@ function syncInbox_(email, logs, byKey, sem) {
     n++;
   });
   up.setProperty('inboxSeen', JSON.stringify(seen.slice(-400)));
-  closeReplied_(email);
+  closeReplied_(email, qualify, byKey);
   return n;
 }
 /** 受信した返信の整理（本人の分だけ。本人の Gmail を見る）
  *  ① 同じスレッドで未対応が複数あれば、いちばん新しい1通だけ残す
  *  ② そのメールより後に、本人が同じスレッドで送っていれば「対応済み」にする */
-function closeReplied_(email) {
+/** 受信に出してよいスレッドか：
+ *  ① このボードから送ったメール（件名が同じ）のスレッド、または ② その案件の担当が本人。
+ *  案件の会社でも、別チーム・別の用件（CS の案内など）のスレッドは出さない */
+function inboxRule_(email, logs) {
+  const me = me_(email);
+  const subj = s => String(s || '').replace(/^\s*((re|fw|fwd|返信|転送)\s*[:：]\s*)+/i, '').replace(/\s+/g, ' ').trim();
+  const sent = {};
+  logs.filter(l => l.type === 'mail' && l.by === email).forEach(l => { sent[subj(l.extra.subject || l.text)] = 1; });
+  return (ms, deal) => {
+    if (ms.some(m => sent[subj(m.getSubject())])) return true;
+    return !!me.name && !!deal && deal.owner === me.name;
+  };
+}
+function closeReplied_(email, qualify, byKey) {
   const tidOf = l => l.extra.threadId || String(l.extra.url || '').split('/').pop();
   const timeOf = l => Number(l.extra.at) || (l.extra.date ? new Date(l.extra.date + ':00+09:00').getTime() : 0) || new Date(l.at).getTime();
   const open = logs_().filter(l => l.type === 'inbox' && l.status === 'open' && l.by === email);
@@ -622,8 +637,12 @@ function closeReplied_(email) {
     const l = latest[tid];
     let th; try { th = GmailApp.getThreadById(tid); } catch (e) { return; }
     if (!th) return;
-    const t0 = timeOf(l);
-    const mine = th.getMessages().find(m => m.getDate().getTime() > t0 && String(m.getFrom()).toLowerCase().indexOf(email) >= 0);
+    const t0 = timeOf(l), msgs = th.getMessages();
+    if (qualify && byKey) {
+      const deal = Object.values(byKey).find(d => d.row === l.row && d.company === l.company) || { owner: '' };
+      if (!qualify(msgs, deal)) { logSet_(l.id, 'status', 'ignored'); n++; return; }
+    }
+    const mine = msgs.find(m => m.getDate().getTime() > t0 && String(m.getFrom()).toLowerCase().indexOf(email) >= 0);
     if (!mine) return;
     logSet_(l.id, 'status', 'done');
     logAdd_('event', l.row, l.company, '「' + l.text + '」に返信しました', '', email, '', { title: '返信済み（Gmail）', src: 'Gmail', url: l.extra.url || '' });
@@ -635,6 +654,7 @@ function closeReplied_(email) {
 function inboxAct_(email, req) {
   const l = logs_().find(x => x.id === req.id && x.type === 'inbox');
   if (!l) throw new Error('not_found');
+  if (req.action === 'ignore') return logSet_(l.id, 'status', 'ignored');
   if (req.action === 'next') updateDeal_(email, { row: l.row, company: l.company, na: ('返信に対応：' + l.text).slice(0, 80), due: today_() });
   return logSet_(l.id, 'status', 'done');
 }

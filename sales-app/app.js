@@ -118,7 +118,7 @@ function unassignedSection() {
 const MCP_URL = 'https://selcon-board-mcp.vercel.app/mcp';
 function mcpBadge() {
   const st = S.mcp;
-  if (st === undefined) { S.mcp = null; fetch(MCP_URL.replace(/\/mcp$/, '/api/status')).then(r => r.json()).then(j => { S.mcp = j; render(); }).catch(() => { S.mcp = { ready: false, down: true }; render(); }); }
+  if (st === undefined) { S.mcp = null; if (typeof fetch !== 'function') { S.mcp = { ready: false, down: true }; return mcpBadge(); } fetch(MCP_URL.replace(/\/mcp$/, '/api/status')).then(r => r.json()).then(j => { S.mcp = j; render(); }).catch(() => { S.mcp = { ready: false, down: true }; render(); }); }
   if (!st) return ' <span class="tag">確認中…</span>';
   if (st.ready) return ' <span class="tag" style="background:#E6F4EA;color:#137333">使えます</span>';
   return ` <span class="tag" style="background:#FEF7E0;color:#B06000">${st.down ? '接続を確認できません' : '準備中：Google ログインの設定待ち'}</span>`;
@@ -130,7 +130,8 @@ function inboxRow(m) {
       <div class="na"><b>${esc(m.subject)}</b>${m.snippet ? `<br>${esc(m.snippet)}` : ''}</div></div>
       ${m.url ? `<a class="btn" href="${esc(m.url)}" target="_blank" rel="noopener">Gmailで開く</a>` : ''}
       <button type="button" class="btn p" data-act="in-next" data-n="${esc(m.id)}">次回アクションにする</button>
-      <button type="button" class="btn" data-act="in-done" data-n="${esc(m.id)}">対応済み</button></div>`;
+      <button type="button" class="btn" data-act="in-done" data-n="${esc(m.id)}">対応済み</button>
+      <button type="button" class="btn" data-act="in-ignore" data-n="${esc(m.id)}" title="別チーム・別の用件のメールなど">関係ない</button></div>`;
 }
 function inboxSection() {
   const l = inboxList(); if (!l.length) return '';
@@ -142,7 +143,7 @@ function viewInbox() {
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">${esc(who() || '全員')}</div><h1>受信（お客様の返信）</h1></div>
       <div class="tools"><button type="button" class="btn" data-act="sync" ${S.syncing ? 'disabled' : ''}>${S.syncing ? '確認中…' : '今すぐ取り込む'}</button></div></div>
-    <p class="na">自分の Gmail の受信トレイ（直近7日）から、案件の会社のアドレス・ドメインから来たメールを拾っています。Gmail で返信したもの・このボードからその会社にメールを送ったものは、自動で「対応済み」になります。「次回アクションにする」で、その案件の次回アクションが「返信に対応」（今日）になります。</p>
+    <p class="na">自分の Gmail の受信トレイ（直近7日）から、案件の会社のアドレス・ドメインから来たメールを拾っています。出すのは、このボードから送ったメールへの返信と、自分が担当の案件の会社からのメールだけです（別チーム宛ての案内などは出しません）。Gmail で返信したもの・このボードからその会社にメールを送ったものは、自動で「対応済み」になります。「次回アクションにする」で、その案件の次回アクションが「返信に対応」（今日）になります。</p>
     <section class="sec">${l.map(inboxRow).join('') || '<div class="empty">未対応の返信はありません。</div>'}</section>
   </div>`;
 }
@@ -532,6 +533,7 @@ document.addEventListener('click', e => {
     case 'mcp-copy': { const el = $('mcp-url'); el.select(); try { navigator.clipboard.writeText(MCP_URL).then(() => toast('URL をコピーしました'), () => { document.execCommand('copy'); toast('URL をコピーしました'); }); } catch (_) { document.execCommand('copy'); toast('URL をコピーしました'); } return; }
     case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
     case 'in-next': act({ op: 'inbox', id: t.dataset.n, action: 'next' }, '次回アクションを「返信に対応」（今日）にしました。スプシにも入りました'); return;
+    case 'in-ignore': act({ op: 'inbox', id: t.dataset.n, action: 'ignore' }, '受信から外しました（この案件とは関係ないメール）'); return;
     case 'in-done': act({ op: 'inbox', id: t.dataset.n, action: 'done' }, '対応済みにしました'); return;
   }
   render();
