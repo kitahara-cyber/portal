@@ -99,7 +99,8 @@ export const handler = async () => {
   // 公開できた鍵を記録する（API はこの鍵と今の鍵の両方を返す）
   for (const place of Object.keys(accs)) {
     const set = [], rem = [], v = {};
-    if (used[place] && !errors[place]) { set.push('liveKey = :k'); v[':k'] = used[place]; }
+    // 配信の切り替わりに数秒かかるので、ひとつ前の鍵(prevKey)も 10 分だけ API から返せるように残す
+    if (used[place] && !errors[place] && used[place] !== accs[place].liveKey) { set.push('liveKey = :k', 'prevKey = :p', 'liveAt = :t'); v[':k'] = used[place]; v[':p'] = accs[place].liveKey ?? accs[place].origKey; v[':t'] = Math.floor(Date.now() / 1000); }
     if (errors[place]) { set.push('publishError = :e'); v[':e'] = errors[place]; } else if (accs[place].publishError) rem.push('publishError');
     if (!set.length && !rem.length) continue;
     await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `ACC#${place}` }, UpdateExpression: (set.length ? 'SET ' + set.join(', ') : '') + (rem.length ? ' REMOVE ' + rem.join(', ') : ''), ExpressionAttributeValues: set.length ? v : undefined }));

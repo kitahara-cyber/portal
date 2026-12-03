@@ -48,7 +48,7 @@ async function accByEmail(email) {
   return e ? getAcc(e.place) : undefined;
 }
 // いま公開中の鍵を先頭に、反映待ちの新しい鍵を後ろに返す（反映には1〜2分かかる）
-const keysOf = a => [...new Set([a.liveKey ?? a.origKey, a.pageKey])];
+const keysOf = a => [...new Set([a.liveKey ?? a.origKey, a.pageKey, ...(a.prevKey && now() - (a.liveAt || 0) < 600 ? [a.prevKey] : [])])];
 const opened = a => ({ p: a.place, k: a.sk, keys: keysOf(a) });
 const publish = () => lam.send(new InvokeCommand({ FunctionName: PUBLISHER, InvocationType: 'Event', Payload: Buffer.from('{"reason":"account"}') }));
 const touch = place => db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `ACC#${place}` }, UpdateExpression: 'SET lastLoginAt = :t', ExpressionAttributeValues: { ':t': iso() } }));
