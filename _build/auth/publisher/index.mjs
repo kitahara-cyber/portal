@@ -26,7 +26,7 @@ function rekey(html, oldPw, newPw) {
   const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', crypto.pbkdf2Sync(newPw, salt, P.n, 32, 'sha256'), iv);
   const out = Buffer.concat([c.update(raw), c.final(), c.getAuthTag()]);
-  const NP = JSON.stringify({ s: salt.toString('base64'), i: iv.toString('base64'), n: P.n, c: out.toString('base64') });
+  const NP = `{"s": "${salt.toString('base64')}", "i": "${iv.toString('base64')}", "n": ${P.n}, "c": "${out.toString('base64')}"}`; // lock.py と同じ書式
   return html.slice(0, m.index + 8) + NP + html.slice(m.index + m[0].length);
 }
 
@@ -41,7 +41,10 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f||f.id!=="gf"
   if(!r.ok)throw new Error(d.message||"パスワードが違います。もう一度入力してください。");
   for(const k of d.keys){try{await unlock(k);busy=false;return tryPw(k,false)}catch(_){}}
   throw new Error("ページの準備中です。1〜2分置いてから、もう一度お試しください。")}
- catch(x){err.textContent=x.message;btn.disabled=false;busy=false}},true)})();
+ catch(x){err.textContent=x.message;btn.disabled=false;busy=false}},true)
+// ログイン直後は鍵が2本あることがある（公開の反映待ち）。ページ自身が試さない方の鍵をここで試す
+(async()=>{try{const own=sessionStorage.getItem(SK);for(const k of JSON.parse(sessionStorage.getItem("portal-keys")||"[]")){if(k===own)continue;try{await unlock(k);if(document.getElementById("gate"))tryPw(k,true);return}catch(_){}}}catch(_){}})();
+})();
 </script>`;
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));

@@ -8,7 +8,7 @@ window.PA = {
     return d;
   },
   // 鍵をこのタブに入れて、専用ページを開く
-  open(d) { try { sessionStorage.setItem(d.k, d.keys[0]) } catch (_) {} location.href = '/' + d.p; },
+  open(d) { try { sessionStorage.setItem(d.k, d.keys[0]); sessionStorage.setItem('portal-keys', JSON.stringify(d.keys)) } catch (_) {} location.href = '/' + d.p; },
   show(id) { document.querySelectorAll('[data-view]').forEach(v => { v.hidden = v.dataset.view !== id }); const f = document.querySelector('[data-view="' + id + '"] input'); if (f) f.focus(); },
   // フォームの送信を受け、送信中はボタンを止めてエラーを欄に出す
   form(id, fn) {
