@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+</head><body><style>
+:root{--g-bg:#16181c;--g-tx:#f4f2ec;--g-mute:#a7a59f;--g-acc:#d9481f;--g-font:"Noto Sans JP","Hiragino Sans","Yu Gothic",system-ui,sans-serif;--g-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+body{margin:0;background:var(--g-bg)}
+.gate{min-height:100vh;min-height:100dvh;background:var(--g-bg);color:var(--g-tx);font-family:var(--g-font);display:grid;place-items:center;padding-block:40px;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.gate form{width:100%;max-width:400px;display:grid;gap:14px}
+.gate .eb{font-family:var(--g-mono);font-size:12px;color:var(--g-acc);letter-spacing:.06em}
+.gate h1{margin:0;color:var(--g-tx);font-size:clamp(1.5rem,5vw,2rem);font-weight:900;line-height:1.35}
+.gate p{margin:0;color:var(--g-mute);font-size:13.5px}
+.gate label{font-size:12px;font-weight:700;color:var(--g-mute)}
+.gate .f{display:flex;gap:8px}
+.gate input[type=password]{flex:1;min-width:0;font:inherit;font-size:15px;padding:11px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:var(--g-tx)}
+.gate button{font:inherit;font-weight:700;font-size:14px;border:0;border-radius:10px;padding:0 18px;background:var(--g-acc);color:#fff;cursor:pointer}
+.gate button:disabled{opacity:.6}
+.gate .err{color:#ff9b7a;font-size:13px;min-height:1.5em}
+.gate .rm{display:flex;gap:8px;align-items:center;font-weight:500}
+</style>
+<div class="gate" id="gate"><form id="gf" autocomplete="off">
+  <span class="eb">INTERNAL ／ 社外秘</span>
+  <h1>継続提案資料 一覧</h1>
+  <p>ご案内したパスワードを入力してください。</p>
+  <label for="pw">パスワード</label>
+  <div class="f"><input id="pw" type="password" autocomplete="current-password" required><button id="go" type="submit">開く</button></div>
+  <label class="rm"><input id="rm" type="checkbox" checked> このタブを閉じるまでパスワードを省略する</label>
+  <p class="err" id="err" aria-live="polite"></p>
+</form></div>
+<div id="app"></div>
+<script>
+const PZ=1;const P={"s": "bIzcXRbNraAz5wQaECJgvw==", "i": "bIuPhWRhw+zP74Wy", "n": 300000, "c": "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"}, SK="cs-pw";
+const u8=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function unlock(pw){const base=await crypto.subtle.importKey("raw",new TextEncoder().encode(pw),"PBKDF2",false,["deriveKey"]);
+ const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:u8(P.s),iterations:P.n,hash:"SHA-256"},base,{name:"AES-GCM",length:256},false,["decrypt"]);
+ const buf=await crypto.subtle.decrypt({name:"AES-GCM",iv:u8(P.i)},key,u8(P.c));
+ if(typeof PZ!=="undefined")return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+ return new TextDecoder().decode(buf);}
+function mount(h){const app=document.getElementById("app");app.innerHTML=h;
+ app.querySelectorAll("script").forEach(o=>{const s=document.createElement("script");s.textContent=o.textContent;o.replaceWith(s)});
+ document.getElementById("gate").remove();if(location.hash){const t=document.getElementById(location.hash.slice(1));if(t)t.scrollIntoView()}}
+async function tryPw(pw,quiet){const btn=document.getElementById("go"),err=document.getElementById("err");btn.disabled=true;err.textContent=quiet?"":"確認しています…";
+ try{const h=await unlock(pw);try{if(document.getElementById("rm").checked)sessionStorage.setItem(SK,pw)}catch(_){}mount(h)}
+ catch(_){err.textContent=quiet?"":"パスワードが違います。もう一度入力してください。";btn.disabled=false;try{sessionStorage.removeItem(SK)}catch(_){}}}
+document.getElementById("gf").addEventListener("submit",e=>{e.preventDefault();tryPw(document.getElementById("pw").value,false)});
+try{const v=sessionStorage.getItem(SK);if(v)tryPw(v,true)}catch(_){}
+</script>
+</body></html>
