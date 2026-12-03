@@ -7,6 +7,7 @@ import argparse, base64, hashlib, json, os, re, html
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 ap = argparse.ArgumentParser(); ap.add_argument('page'); ap.add_argument('pw'); ap.add_argument('deck'); ap.add_argument('date')
 ap.add_argument('--label', default=''); ap.add_argument('--ui-only', action='store_true'); ap.add_argument('--keep', type=int, default=24)
+ap.add_argument('--drop-renew', action='store_true')  # 継続のご提案をお客様のポータルから外す（12/3 北原さん）
 ap.add_argument('--kind', default='teirei', choices=['teirei', 'renew'])  # renew＝継続のご提案（同じ日の定例資料とは別に並べる）
 a = ap.parse_args()
 page = open(a.page, encoding='utf8').read()
@@ -46,6 +47,7 @@ deck_html = open(a.deck, encoding='utf8').read() if not a.ui_only else ''
 label = a.label or f'{int(a.date[5:7])}月{int(a.date[8:10])}日 ' + ('継続のご提案' if a.kind == 'renew' else '定例資料')
 key = a.date + ('-renew' if a.kind == 'renew' else '')
 if not a.ui_only: decks = [x for x in decks if x.get('date') != key] + [dict(date=key, label=label, html=deck_html, kind=a.kind)]
+if a.drop_renew: decks = [x for x in decks if not str(x.get('date', '')).endswith('-renew')]
 decks = sorted(decks, key=lambda x: x['date'], reverse=True)[:a.keep]
 blob = '<textarea id="teirei-data" hidden>' + html.escape(json.dumps(decks, ensure_ascii=False), quote=False) + '</textarea>'
 if dm: body = body[:dm.start()] + blob + body[dm.end():]
