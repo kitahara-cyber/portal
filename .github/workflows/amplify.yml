@@ -1,0 +1,64 @@
+name: Amplify へ公開
+
+# main が更新されたら、ページ一式を Amplify（https://main.d3jphejgrt6ycf.amplifyapp.com/）へ送る。
+# 「事例ポータルを更新」の push は GITHUB_TOKEN で行われ push では起動しないので、workflow_run でも拾う。
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: ['事例ポータルを更新']
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  id-token: write   # AWS へ鍵なしで入る(OIDC)
+  contents: read
+
+concurrency:
+  group: amplify-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+  APP_ID: d3jphejgrt6ycf
+  BRANCH: main
+  SITE_URL: https://main.d3jphejgrt6ycf.amplifyapp.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: 公開済みと同じなら何もしない
+        id: diff
+        run: |
+          sha=$(git rev-parse HEAD)
+          live=$(curl -fsS "$SITE_URL/deployed.txt" || true)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if [ "$sha" = "$live" ]; then echo "skip=true" >> "$GITHUB_OUTPUT"; echo "公開済み($sha)。スキップします"; fi
+      - name: 公開するファイルを zip にまとめる(_build・.github・README は入れない)
+        if: steps.diff.outputs.skip != 'true'
+        run: |
+          git archive --format=zip -o "$RUNNER_TEMP/site.zip" HEAD -- . ':(exclude).github' ':(exclude)_build' ':(exclude)README.md' ':(exclude).gitignore'
+          cd "$RUNNER_TEMP" && echo "${{ steps.diff.outputs.sha }}" > deployed.txt && zip -q site.zip deployed.txt
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: steps.diff.outputs.skip != 'true'
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Amplify へ送って反映を待つ
+        if: steps.diff.outputs.skip != 'true'
+        run: |
+          read -r JOB URL < <(aws amplify create-deployment --app-id "$APP_ID" --branch-name "$BRANCH" --query '[jobId,zipUploadUrl]' --output text)
+          curl -fsS -T "$RUNNER_TEMP/site.zip" "$URL"
+          aws amplify start-deployment --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" >/dev/null
+          for i in $(seq 1 60); do
+            s=$(aws amplify get-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" --query job.summary.status --output text)
+            echo "$s"
+            [ "$s" = SUCCEED ] && exit 0
+            [ "$s" = FAILED ] || [ "$s" = CANCELLED ] && exit 1
+            sleep 5
+          done
+          echo "反映が5分で終わりませんでした"; exit 1
