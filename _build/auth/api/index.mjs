@@ -237,7 +237,7 @@ const H = {
     const tx = [
       { Put: { TableName: TABLE, Item: { pk: `EMAIL#${email}`, place, pending: true }, ConditionExpression: 'attribute_not_exists(pk) OR (pending = :t AND place = :p)', ExpressionAttributeValues: { ':t': true, ':p': place } } },
       { Put: { TableName: TABLE, Item: { pk: `PRE#${place}`, place, sk: route.k, email, origKey, invitedAt: iso() } } }];
-    if (prev && prev.email !== email) tx.push({ Delete: { TableName: TABLE, Key: { pk: `EMAIL#${prev.email}` }, ConditionExpression: 'pending = :t AND place = :p', ExpressionAttributeValues: { ':t': true, ':p': place } } });
+    if (prev?.email && prev.email !== email) tx.push({ Delete: { TableName: TABLE, Key: { pk: `EMAIL#${prev.email}` }, ConditionExpression: 'pending = :t AND place = :p', ExpressionAttributeValues: { ':t': true, ':p': place } } });
     try { await db.send(new TransactWriteCommand({ TransactItems: tx })); }
     catch (e) { if (e.name !== 'TransactionCanceledException') throw e; throw new Fail(409, 'email_used', 'このメールアドレスは、別の組織で使われています。'); }
     return { ok: true, email };
@@ -261,7 +261,7 @@ const H = {
       items.push(...s.Items); ExclusiveStartKey = s.LastEvaluatedKey;
     } while (ExclusiveStartKey);
     const total = Object.values(await routes()).filter(x => isCustomer(x.p)).length;
-    const invited = items.filter(a => a.pk.startsWith('PRE#')).map(a => ({ place: a.place, email: a.email, invitedAt: a.invitedAt }));
+    const invited = items.filter(a => a.pk.startsWith('PRE#') && a.email).map(a => ({ place: a.place, email: a.email, invitedAt: a.invitedAt }));
     return { total, invited, accounts: items.filter(a => a.pk.startsWith('ACC#')).map(a => ({ place: a.place, email: a.email, registeredAt: a.registeredAt, changedAt: a.changedAt, lastLoginAt: a.lastLoginAt, history: a.history, live: a.pageKey === a.liveKey, publishError: a.publishError })).sort((x, y) => (y.changedAt || '').localeCompare(x.changedAt || '')) };
   },
 };
