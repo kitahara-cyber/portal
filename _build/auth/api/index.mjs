@@ -54,7 +54,8 @@ async function accByEmail(email) {
   return e ? getAcc(e.place) : undefined;
 }
 // いま公開中の鍵を先頭に、反映待ちの新しい鍵を後ろに返す（反映には1〜2分かかる）
-const savedKey = async place => (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `KEY#${place}` } }))).Item?.origKey;
+// メール登録の記録(PRE#)があれば、そこにあるページの鍵を使う（鍵だけの控えは持たない）
+const savedKey = async place => (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `PRE#${place}` } }))).Item?.origKey;
 const keysOf = a => [...new Set([a.liveKey ?? a.origKey, a.pageKey, ...(a.prevKey && now() - (a.liveAt || 0) < 600 ? [a.prevKey] : [])])];
 const opened = a => ({ p: a.place, k: a.sk, keys: keysOf(a) });
 const publish = () => lam.send(new InvokeCommand({ FunctionName: PUBLISHER, InvocationType: 'Event', Payload: Buffer.from('{"reason":"account"}') }));
