@@ -65,7 +65,7 @@ export const handler = async () => {
 
   const accs = {}; let ExclusiveStartKey;
   do {
-    const s = await db.send(new ScanCommand({ TableName: TABLE, FilterExpression: 'begins_with(pk, :a)', ExpressionAttributeValues: { ':a': 'ACC#' }, ExclusiveStartKey }));
+    const s = await db.send(new ScanCommand({ TableName: TABLE, FilterExpression: 'begins_with(pk, :a)', ExpressionAttributeValues: { ':a': 'ACC#' }, ExclusiveStartKey, ConsistentRead: true }));
     for (const a of s.Items) accs[a.place] = a; ExclusiveStartKey = s.LastEvaluatedKey;
   } while (ExclusiveStartKey);
 

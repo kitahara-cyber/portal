@@ -42,6 +42,12 @@ async function limit(bucket, max) {
   const r = await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `RL#${bucket}#${w}` }, UpdateExpression: 'ADD n :one SET #t = if_not_exists(#t, :ttl)', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':one': 1, ':ttl': now() + 1800 }, ReturnValues: 'UPDATED_NEW' }));
   if (r.Attributes.n > max) throw new Fail(429, 'busy', '試行回数が上限を超えました。10分ほど置いてからもう一度お試しください。');
 }
+// 失敗した回だけを数える上限。相手＋IP で 10 回、相手全体で 50 回（他人が回数を使い切って締め出すのを防ぐ）
+const failKeys = (id, ip) => { const w = Math.floor(now() / 600); return [[`RL#fail#${id}#${ip}#${w}`, 10], [`RL#fail#${id}#${w}`, 50]]; };
+async function guard(id, ip) {
+  for (const [pk, max] of failKeys(id, ip)) { const r = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }))).Item; if (r && r.n >= max) throw new Fail(429, 'busy', '試行回数が上限を超えました。10分ほど置いてからもう一度お試しください。'); }
+}
+const failed = (id, ip) => Promise.all(failKeys(id, ip).map(([pk]) => db.send(new UpdateCommand({ TableName: TABLE, Key: { pk }, UpdateExpression: 'ADD n :one SET #t = if_not_exists(#t, :ttl)', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':one': 1, ':ttl': now() + 1800 } }))));
 const getAcc = async place => (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `ACC#${place}` } }))).Item;
 async function accByEmail(email) {
   const e = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item;
@@ -92,40 +98,45 @@ const H = {
     } catch (e) {
       if (e.name !== 'TransactionCanceledException') throw e;
       if (e.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed') throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
+      if (e.CancellationReasons?.[1]?.Code !== 'ConditionalCheckFailed') throw e;
       throw new Fail(409, 'email_used', 'このメールアドレスは、別のポータルで登録されています。別のメールアドレスを入力してください。');
     }
     await publish();
     await mail(email, '【インサイトセールス ポータル】登録が完了しました', ['インサイトセールス ポータルの登録が完了しました。', '次回から、ご登録のメールアドレスと、お決めいただいたパスワードでログインしてください。', 'これまでご案内していたパスワードは使えなくなります。', '', `ログイン：${SITE_URL}/`]).catch(e => console.error('mail', e.name));
     return opened(acc);
   },
-  async login({ email, password }) {
+  async login({ email, password }, ip) {
     email = normEmail(email);
-    await limit(`login#${email}`, 10);
+    await limit('login#all', 600); await guard(email, ip);
     const acc = await accByEmail(email);
-    if (!checkPw(String(password || ''), acc?.pwHash) || !acc) throw BAD;
+    if (!checkPw(String(password || ''), acc?.pwHash) || !acc) { await failed(email, ip); throw BAD; }
     await touch(acc.place);
     return opened(acc);
   },
   // 各ページの入力画面から（場所とパスワードだけで照合する）
   async unlock({ place, password }, ip) {
     place = String(place || ''); password = String(password || '');
-    await limit(`login#${place}`, 10);
+    await limit('login#all', 600); await guard(place, ip);
+    const wrong = async () => { await failed(place, ip); return new Fail(401, 'bad', 'パスワードが違います。もう一度入力してください。'); };
     const acc = await getAcc(place);
     if (!acc) {
-      await limit(`enter#${ip}`, 20);
       const r = (await routes())[rid(password)];
       if (r && r.p === place) return { needRegister: true };
-      throw new Fail(401, 'bad', 'パスワードが違います。もう一度入力してください。');
+      throw await wrong();
     }
-    if (!checkPw(password, acc.pwHash)) throw new Fail(401, 'bad', 'パスワードが違います。もう一度入力してください。');
+    if (!checkPw(password, acc.pwHash)) {
+      // 社内ポータルのパスワードなら、CS が登録済みのお客様のページを確かめられる
+      if ((await routes())[rid(password)]?.p === 'cs-internal/') return opened(acc);
+      throw await wrong();
+    }
     await touch(place);
     return opened(acc);
   },
-  async change({ email, password, newPassword }) {
+  async change({ email, password, newPassword }, ip) {
     email = normEmail(email);
-    await limit(`login#${email}`, 10);
+    await limit('login#all', 600); await guard(email, ip);
     const acc = await accByEmail(email);
-    if (!checkPw(String(password || ''), acc?.pwHash) || !acc) throw BAD;
+    if (!checkPw(String(password || ''), acc?.pwHash) || !acc) { await failed(email, ip); throw BAD; }
     if (pwProblem(newPassword) || newPassword === password || newPassword === acc.origKey) throw PW_RULE;
     const a = await setPassword(acc, newPassword, 'change');
     await noticeChanged(acc.email).catch(e => console.error('mail', e.name));
@@ -133,11 +144,11 @@ const H = {
   },
   async forgot({ email }, ip) {
     email = normEmail(email);
-    await limit(`forgot#${ip}`, 5); await limit(`forgot#${email}`, 3);
+    await limit('forgot#all', 200); await limit(`forgot#${ip}`, 5); await limit(`forgot#${email}`, 3);
     const acc = okEmail(email) ? await accByEmail(email) : undefined;
     if (acc) {
       const token = crypto.randomBytes(32).toString('base64url');
-      await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `RESET#${crypto.createHash('sha256').update(token).digest('hex')}` }, UpdateExpression: 'SET place = :p, #t = :ttl', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':p': acc.place, ':ttl': now() + 3600 } }));
+      await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `RESET#${crypto.createHash('sha256').update(token).digest('hex')}` }, UpdateExpression: 'SET place = :p, #t = :ttl, changedAt = :c', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':p': acc.place, ':ttl': now() + 3600, ':c': acc.changedAt } }));
       await mail(acc.email, '【インサイトセールス ポータル】パスワードの再設定', ['パスワードの再設定を受け付けました。', '次のURLを開き、新しいパスワードを決めてください。URLは60分間だけ使えます。', '', `${SITE_URL}/reset/#t=${token}`]);
     }
     return { ok: true }; // 登録の有無は返さない
@@ -146,7 +157,8 @@ const H = {
     await limit(`reset#${ip}`, 10);
     const pk = `RESET#${crypto.createHash('sha256').update(String(token || '')).digest('hex')}`;
     const r = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }))).Item;
-    const acc = r && r.ttl > now() ? await getAcc(r.place) : undefined;
+    let acc = r && r.ttl > now() ? await getAcc(r.place) : undefined;
+    if (acc && acc.changedAt !== r.changedAt) acc = undefined; // 発行のあとでパスワードが変わった
     if (!acc) throw new Fail(400, 'expired', 'このURLは使えません。有効期限が切れたか、すでに使われています。もう一度、再設定を申し込んでください。');
     if (pwProblem(newPassword) || newPassword === acc.origKey) throw PW_RULE;
     try { await db.send(new DeleteCommand({ TableName: TABLE, Key: { pk }, ConditionExpression: 'attribute_exists(pk)' })); }
@@ -157,7 +169,7 @@ const H = {
   },
   // 運営の一覧（社内ポータルのパスワードで開く）
   async ops({ password }, ip) {
-    await limit(`ops#${ip}`, 10);
+    await limit('ops#all', 60); await limit(`ops#${ip}`, 10);
     const r = (await routes())[rid(String(password || ''))];
     if (!r || r.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
     const items = []; let ExclusiveStartKey;
@@ -177,6 +189,7 @@ export const handler = async ev => {
     if (ev.requestContext?.http?.method !== 'POST' || !Object.hasOwn(H, name)) return res(404, { error: 'not_found' });
     const raw = ev.isBase64Encoded ? Buffer.from(ev.body || '', 'base64').toString() : ev.body || '{}';
     if (raw.length > 4000) return res(413, { error: 'too_large' });
+    // X-Forwarded-For は送り手が書き換えられる（2026-12-03 実測）。IP ごとの上限は補助で、守りの本体は相手ごと・全体の上限
     const ip = String(ev.headers?.['x-forwarded-for'] || ev.requestContext?.http?.sourceIp || '-').split(',')[0].trim();
     return res(200, await H[name](JSON.parse(raw), ip));
   } catch (e) {
