@@ -42,8 +42,8 @@ async function limit(bucket, max) {
   const r = await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `RL#${bucket}#${w}` }, UpdateExpression: 'ADD n :one SET #t = if_not_exists(#t, :ttl)', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':one': 1, ':ttl': now() + 1800 }, ReturnValues: 'UPDATED_NEW' }));
   if (r.Attributes.n > max) throw new Fail(429, 'busy', '試行回数が上限を超えました。10分ほど置いてからもう一度お試しください。');
 }
-// 失敗した回だけを数える上限。相手＋IP で 10 回、相手全体で 50 回（他人が回数を使い切って締め出すのを防ぐ）
-const failKeys = (id, ip) => { const w = Math.floor(now() / 600); return [[`RL#fail#${id}#${ip}#${w}`, 10], [`RL#fail#${id}#${w}`, 50]]; };
+// 失敗した回だけを数える上限。相手＋IP で 30 回、相手全体で 100 回（他人が回数を使い切って締め出すのを防ぐ）
+const failKeys = (id, ip) => { const w = Math.floor(now() / 600); return [[`RL#fail#${id}#${ip}#${w}`, 30], [`RL#fail#${id}#${w}`, 100]]; };
 async function guard(id, ip) {
   for (const [pk, max] of failKeys(id, ip)) { const r = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }))).Item; if (r && r.n >= max) throw new Fail(429, 'busy', '試行回数が上限を超えました。10分ほど置いてからもう一度お試しください。'); }
 }
@@ -78,7 +78,7 @@ const noticeChanged = to => mail(to, '【インサイトセールス ポータ�
 const H = {
   // ご案内したパスワード（初回）と、社内用ページの入口
   async enter({ password }, ip) {
-    await limit(`enter#${ip}`, 20); await limit('enter#all', 600);
+    await limit('enter#all', 600);
     const r = (await routes())[rid(String(password || ''))];
     if (!r) throw new Fail(401, 'bad', 'パスワードが違います。もう一度入力してください。');
     if (!isCustomer(r.p)) return { p: r.p, k: r.k, keys: [password] };
@@ -87,13 +87,13 @@ const H = {
   },
   // 初回の登録 1/2: ご案内したパスワード（初回登録用URLに入っている）とメールアドレスを受け、確認メールを送る
   async signup({ password, email }, ip) {
-    await limit(`enter#${ip}`, 20); await limit('enter#all', 600);
+    await limit('enter#all', 600);
     const r = (await routes())[rid(String(password || ''))];
     if (!r || !isCustomer(r.p)) throw new Fail(401, 'bad', 'ご案内したパスワードが違います。最初からやり直してください。');
     email = normEmail(email);
     if (!okEmail(email)) throw new Fail(400, 'email', 'メールアドレスの形を確かめてください。');
     if (await getAcc(r.p)) throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
-    await limit(`signup#${r.p}`, 5); await limit(`signup#${email}`, 3);
+    await limit(`signup#${email}`, 30);
     // ほかの組織で使われているメールアドレスには送らない（画面の応答は同じにして、登録の有無を教えない）
     const used = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item;
     if (!used || (used.pending && used.place === r.p)) {
@@ -106,7 +106,7 @@ const H = {
   // 初回の登録（ログイン画面から）: CS が登録しておいたメールアドレスなら、確認メールを送る
   async begin({ email }, ip) {
     email = normEmail(email);
-    await limit('forgot#all', 200); await limit(`forgot#${ip}`, 5); await limit(`forgot#${email}`, 3);
+    await limit('forgot#all', 200); await limit(`forgot#${email}`, 30);
     const e = okEmail(email) ? (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item : undefined;
     const pre = e?.pending ? (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `PRE#${e.place}` } }))).Item : undefined;
     if (pre && pre.email === email) {
@@ -118,7 +118,7 @@ const H = {
   },
   // 初回の登録 2/2: 確認メールのURLから、パスワードを決めて登録を終える
   async confirm({ token, newPassword }, ip) {
-    await limit(`reset#${ip}`, 10); await limit('confirm#all', 600);
+    await limit('confirm#all', 600);
     const pk = `VERIFY#${crypto.createHash('sha256').update(String(token || '')).digest('hex')}`;
     const v = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }))).Item;
     if (!v || v.ttl <= now()) throw new Fail(400, 'expired', 'このURLは使えません。有効期限が切れたか、すでに使われています。もう一度、最初から登録してください。');
@@ -180,7 +180,7 @@ const H = {
   },
   async forgot({ email }, ip) {
     email = normEmail(email);
-    await limit('forgot#all', 200); await limit(`forgot#${ip}`, 5); await limit(`forgot#${email}`, 3);
+    await limit('forgot#all', 200); await limit(`forgot#${email}`, 30);
     const acc = okEmail(email) ? await accByEmail(email) : undefined;
     if (acc) {
       const token = crypto.randomBytes(32).toString('base64url');
@@ -190,7 +190,8 @@ const H = {
     return { ok: true }; // 登録の有無は返さない
   },
   async reset({ token, newPassword }, ip) {
-    await limit(`reset#${ip}`, 10);
+    await limit('confirm#all', 600);
+   
     const pk = `RESET#${crypto.createHash('sha256').update(String(token || '')).digest('hex')}`;
     const r = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }))).Item;
     let acc = r && r.ttl > now() ? await getAcc(r.place) : undefined;
@@ -206,7 +207,7 @@ const H = {
   // 社内ポータルからの代理ログイン: 社内ポータルのパスワードで、お客様のページを開く1回かぎりの券を出す
   // 未登録のお客様は API が鍵を持たないので、社内ポータルの画面にある値(candidates)からご案内したパスワードを探す
   async proxy({ password, place, candidates }, ip) {
-    await limit('ops#all', 600); await limit(`ops#${ip}`, 120);
+    await limit('ops#all', 600);
     const R = await routes();
     if (R[rid(String(password || ''))]?.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
     place = String(place || '');
@@ -223,7 +224,7 @@ const H = {
   },
   // CS が、お客様のメールアドレスを組織にひも付ける（社内ポータルの一覧から）。お客様はこのメールアドレスだけで初回の登録を始められる
   async invite({ password, place, email, candidates }, ip) {
-    await limit('ops#all', 600); await limit(`ops#${ip}`, 120);
+    await limit('ops#all', 600);
     const R = await routes();
     if (R[rid(String(password || ''))]?.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
     place = String(place || ''); email = normEmail(email);
@@ -252,7 +253,7 @@ const H = {
   },
   // 運営の一覧（社内ポータルのパスワードで開く）
   async ops({ password }, ip) {
-    await limit('ops#all', 600); await limit(`ops#${ip}`, 60);
+    await limit('ops#all', 600);
     const r = (await routes())[rid(String(password || ''))];
     if (!r || r.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
     const items = []; let ExclusiveStartKey;
