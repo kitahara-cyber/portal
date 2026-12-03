@@ -28,7 +28,7 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f||f.id!=="gf"
  const a=(h,t)=>{const x=document.createElement("a");x.href=h;x.textContent=t;x.style.cssText="color:inherit;display:block";return x};
  const sw=a("#",""),rs=a("/reset/","パスワードの再設定はこちら");n.append(sw,rs);f.append(n);
  const mode=first=>{f.dataset.ppMode=first?"first":"login";lab.style.display=first?"none":"";pw.style.display=first?"none":"";pw.required=!first;if(rml)rml.style.display=first?"none":"";rs.style.display=first?"none":"block";
-  go.textContent=first?"確認用のメールを送る":"ログイン";sw.textContent=first?"パスワードを決めた方はこちら（ログイン）":"はじめての方（パスワードの設定）はこちら";
+  go.textContent=first?"確認用のメールを送る":"ログイン";go.style.padding=first?"13px 18px":"";go.style.flex=first?"1":"";sw.textContent=first?"パスワードを決めた方はこちら（ログイン）":"はじめての方（パスワードの設定）はこちら";
   if(p)p.textContent=first?"メールアドレスを入力してください。確認用のメールから、パスワードを決められます。":"ご登録のメールアドレスとパスワードを入力してください。";document.getElementById("err").textContent=""};
  sw.addEventListener("click",e=>{e.preventDefault();mode(f.dataset.ppMode!=="first")});
  let known=false;try{known=!!localStorage.getItem("pp-registered")||!!sessionStorage.getItem("cs-pw")}catch(_){}
