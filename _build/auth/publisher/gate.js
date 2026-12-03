@@ -7,7 +7,7 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f||f.id!=="gf"
  try{const em=(document.getElementById("pp-email")||{}).value||"";
   if(f.dataset.ppMode==="first"){if(!em)throw new Error("メールアドレスを入力してください。");
    const r0=await fetch("/api/begin",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({email:em})});if(!r0.ok)throw new Error(((await r0.json().catch(()=>({}))).message)||"エラーが起きました。");
-   err.textContent="";const p0=f.querySelector("p");if(p0)p0.textContent="受け付けました。入力したメールアドレスが登録の対象になっている場合、確認用のメールを送ります。メールに書かれたURLを開き、パスワードを決めてください（60分間有効）。";btn.disabled=false;busy=false;return}
+   err.textContent="";const p0=f.querySelector("p");if(p0)p0.textContent="受け付けました。入力したメールアドレスが登録の対象になっている場合、確認用のメールを送ります。メールに書かれたURLを開き、パスワードを決めてください（60分間有効）。メールが届くまでに、数分かかることがあります。届かないときは、迷惑メールのフォルダも確かめてください。";btn.disabled=false;busy=false;return}
   // メールアドレスがあれば ID とパスワードで照合する。空なら場所とパスワードで照合する（社内の確認用）
   const r=await fetch(em?"/api/login":"/api/unlock",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(em?{email:em,password:pw}:{place:PL,password:pw})});const d=await r.json().catch(()=>({}));
   if(d.needRegister){location.href="/#first="+encodeURIComponent(pw);return}
