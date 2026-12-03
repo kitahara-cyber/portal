@@ -115,6 +115,14 @@ function unassignedSection() {
       ${me().name ? `<button type="button" class="btn p" data-act="take" data-id="${d.id}">自分が担当</button>` : ''}<label class="small" style="display:flex;align-items:center;gap:6px">担当${ownerSelect(d)}</label></div>`).join('')}
     ${l.length > 8 ? `<div class="small" style="margin-top:8px">ほか ${l.length - 8}件は見込みボードの「全員」で確認できます。</div>` : ''}</section>`;
 }
+const MCP_URL = 'https://selcon-board-mcp.vercel.app/mcp';
+function mcpBadge() {
+  const st = S.mcp;
+  if (st === undefined) { S.mcp = null; fetch(MCP_URL.replace(/\/mcp$/, '/api/status')).then(r => r.json()).then(j => { S.mcp = j; render(); }).catch(() => { S.mcp = { ready: false, down: true }; render(); }); }
+  if (!st) return ' <span class="tag">確認中…</span>';
+  if (st.ready) return ' <span class="tag" style="background:#E6F4EA;color:#137333">使えます</span>';
+  return ` <span class="tag" style="background:#FEF7E0;color:#B06000">${st.down ? '接続を確認できません' : '準備中：Google ログインの設定待ち'}</span>`;
+}
 function inboxList() { return (DATA.inbox || []).filter(m => { const d = find(m.dealId); return me().admin && who() !== me().name ? (!d || mineOf(d)) : m.mine; }); }
 function inboxRow(m) {
   return `<div class="row"><div class="grow"><button type="button" class="link" data-act="open" data-id="${m.dealId}">${esc(m.company)}</button>
@@ -417,7 +425,14 @@ function viewConnect() {
     <section class="box"><h2>AI の提案の扱い</h2>
       <label class="ck"><input type="checkbox" data-chg="auto" ${me().auto ? 'checked' : ''}>議事録からの提案を自動で採用する（自分の案件だけ）</label>
       <p class="small" style="margin:8px 0 0">オフのときは「今日やること」に提案が出て、採用・不採用を自分で選びます。</p></section>
-    <section class="box"><h2>使っている AI とつなぐ（MCP）</h2><p class="na" style="margin:0">Claude・ChatGPT（Codex）から、このボードの案件や数字を聞いたり、次回アクションを登録したりできるようにします。<span class="tag">準備中</span></p></section>
+    <section class="box"><h2>使っている AI とつなぐ（MCP）</h2>
+      <p class="na" style="margin:0 0 10px">Claude・ChatGPT から、このボードの案件や数字を聞けます（読むだけ。書き込みはしません）。${mcpBadge()}</p>
+      <div class="tools" style="margin-bottom:10px"><input type="text" id="mcp-url" readonly value="${MCP_URL}" style="flex:1 1 320px;font-family:monospace" aria-label="コネクタに追加する URL" onclick="this.select()"><button type="button" class="btn" data-act="mcp-copy">URL をコピー</button></div>
+      <ul class="na" style="margin:0;padding-left:20px;line-height:1.8">
+        <li><b>Claude</b>：設定 → コネクタ → カスタムコネクタを追加 → 上の URL を貼る →「連携」を押して、writeup.co.jp の Google アカウントでログイン</li>
+        <li><b>ChatGPT</b>：設定 → コネクタ（アプリ）から MCP サーバーとして URL を追加（プランや管理者の設定によっては使えません）</li>
+        <li>聞けること：今日やること／社名で案件を探す／案件の詳細（議事録・経緯・返信）／ヨミ別×担当別の一覧／定量（日・週・月）／セミナー（日・週・月）</li>
+        <li>見えるのは、ログインした人がスプシで見られる内容だけです。</li></ul></section>
     <section class="box"><h2>通知</h2><p class="na" style="margin:0">Slack への通知は<b>アドレスエラーだけ</b>です。期限や未記入はこのボードの「今日やること」に出ます。</p></section>
   </div>`;
 }
@@ -514,6 +529,7 @@ document.addEventListener('click', e => {
     case 'semunit': S.semUnit = t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
     case 'sync': syncNow(true); return;
+    case 'mcp-copy': { const el = $('mcp-url'); el.select(); try { navigator.clipboard.writeText(MCP_URL).then(() => toast('URL をコピーしました'), () => { document.execCommand('copy'); toast('URL をコピーしました'); }); } catch (_) { document.execCommand('copy'); toast('URL をコピーしました'); } return; }
     case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
     case 'in-next': act({ op: 'inbox', id: t.dataset.n, action: 'next' }, '次回アクションを「返信に対応」（今日）にしました。スプシにも入りました'); return;
     case 'in-done': act({ op: 'inbox', id: t.dataset.n, action: 'done' }, '対応済みにしました'); return;

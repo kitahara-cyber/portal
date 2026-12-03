@@ -36,7 +36,7 @@ const TOOLS = [
       const w = whoOf(D, a.who), mine = D.deals.filter(d => OPEN(d) && (!w || d.owner === w));
       const due = mine.filter(d => d.na && d.due && d.due <= D.today).sort((x, y) => x.due < y.due ? -1 : 1);
       return {
-        対象: w || '全員', 今日: D.today,
+        対象: w || '全員', 今日: D.today, 注意: (!w && !a.who && !D.me.admin) ? 'ログイン中の人の担当名が登録されていないため全員分を返しています。自分の分だけにするには who に担当名（board_info の「担当として出てくる名前」）を入れてください' : undefined,
         期限が今日まで: due.map(d => Object.assign(brief(d), { 状態: d.due < D.today ? '期限切れ' : '今日' })),
         次回アクション未記入: mine.filter(d => !d.na).map(brief),
         お礼メール未送信: D.deals.filter(d => (!w || d.owner === w) && d.thanks === 'draft').map(brief),
