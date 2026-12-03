@@ -11,24 +11,28 @@
   <h1>株式会社ライトアップ<br>インサイトセールス ポータル</h1>
 
   <div data-view="login">
-    <form id="f-login" autocomplete="on">
-      <label>ID（メールアドレス）<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
-      <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
-      <a class="left" href="/reset/">パスワードの再設定はこちら</a>
-      <button type="submit">ログイン</button>
-      <p class="err" aria-live="polite"></p>
-    </form>
-    <hr class="hr">
-    <div class="note">
-      <h2>はじめての方</h2>
-      <p>メールアドレスを入力してください。確認用のメールから、パスワードを決められます。</p>
+    <div id="box-begin">
       <form id="f-begin" autocomplete="on">
+        <p>メールアドレスを入力してください。確認用のメールから、パスワードを決められます。</p>
         <label>ID（メールアドレス）<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
-        <button class="sub" type="submit">パスワードを設定する</button>
+        <button type="submit">確認用のメールを送る</button>
         <p class="err" aria-live="polite"></p>
       </form>
+      <hr class="hr">
+      <p><a href="#" id="to-login">パスワードを決めた方はこちら（ログイン）</a></p>
     </div>
-    <p style="margin-top:14px"><a href="/account/">パスワードを変更する</a></p>
+    <div id="box-login" hidden>
+      <form id="f-login" autocomplete="on">
+        <label>ID（メールアドレス）<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
+        <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
+        <a class="left" href="/reset/">パスワードの再設定はこちら</a>
+        <button type="submit">ログイン</button>
+        <p class="err" aria-live="polite"></p>
+      </form>
+      <hr class="hr">
+      <p><a href="#" id="to-begin">はじめての方（パスワードの設定）はこちら</a></p>
+      <p style="margin-top:8px"><a href="/account/">パスワードを変更する</a></p>
+    </div>
   </div>
 
   <div data-view="begun" hidden>
@@ -70,6 +74,11 @@
 (()=>{let init='',token='';
 const begin=async pw=>{const d=await PA.api('enter',{password:pw});if(d.needRegister){init=pw;PA.show('email')}else PA.open(d)};
 PA.form('f-begin',async v=>{await PA.api('begin',v);PA.show('begun')});
+// はじめての方（メールアドレスの入力）を先に出す。この端末でログインしたことがあれば、ログインを先に出す
+const mode=login=>{document.getElementById('box-login').hidden=!login;document.getElementById('box-begin').hidden=login;const f=document.querySelector(login?'#f-login input':'#f-begin input');if(f)f.focus()};
+document.getElementById('to-login').addEventListener('click',e=>{e.preventDefault();mode(true)});
+document.getElementById('to-begin').addEventListener('click',e=>{e.preventDefault();mode(false)});
+try{if(localStorage.getItem('pp-registered')||/login/.test(location.search))mode(true)}catch(_){}
 PA.form('f-login',async v=>PA.open(await PA.api('login',v)));
 PA.form('f-email',async v=>{await PA.api('signup',{password:init,email:v.email});PA.show('sent')});
 PA.form('f-setpw',async v=>{PA.same(v);PA.open(await PA.api('confirm',{token,newPassword:v.newPassword}))});
