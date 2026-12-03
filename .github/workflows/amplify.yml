@@ -1,6 +1,6 @@
 name: Amplify へ公開
 
-# main が更新されたら、ページ一式を Amplify（https://main.d3jphejgrt6ycf.amplifyapp.com/）へ送る。
+# main が更新されたら、ページ一式を Amplify（https://main.d3jphejgrt6ycf.amplifyapp.com/）へ公開する。
 # 「事例ポータルを更新」の push は GITHUB_TOKEN で行われ push では起動しないので、workflow_run でも拾う。
 on:
   push:
@@ -20,8 +20,7 @@ concurrency:
 
 env:
   AWS_REGION: ap-northeast-1
-  APP_ID: d3jphejgrt6ycf
-  BRANCH: main
+  BUCKET: portal-source-715841354226
   SITE_URL: https://main.d3jphejgrt6ycf.amplifyapp.com
 
 jobs:
@@ -48,17 +47,15 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
-      - name: Amplify へ送って反映を待つ
+      - name: 公開の処理へ渡して反映を待つ
         if: steps.diff.outputs.skip != 'true'
         run: |
-          read -r JOB URL < <(aws amplify create-deployment --app-id "$APP_ID" --branch-name "$BRANCH" --query '[jobId,zipUploadUrl]' --output text)
-          curl -fsS -T "$RUNNER_TEMP/site.zip" "$URL"
-          aws amplify start-deployment --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" >/dev/null
-          for i in $(seq 1 60); do
-            s=$(aws amplify get-job --app-id "$APP_ID" --branch-name "$BRANCH" --job-id "$JOB" --query job.summary.status --output text)
-            echo "$s"
-            [ "$s" = SUCCEED ] && exit 0
-            [ "$s" = FAILED ] || [ "$s" = CANCELLED ] && exit 1
+          # ページの鍵のかけ直しと Amplify への送信は、AWS 側の portal-publisher が行う(_build/auth/README.md)
+          aws s3 cp --quiet "$RUNNER_TEMP/site.zip" "s3://$BUCKET/source.zip"
+          aws lambda invoke --function-name portal-publisher --invocation-type Event --cli-binary-format raw-in-base64-out --payload '{"reason":"push"}' /dev/null >/dev/null
+          for i in $(seq 1 72); do
+            live=$(curl -fsS "$SITE_URL/deployed.txt?$(date +%s)" || true)
+            [ "$live" = "${{ steps.diff.outputs.sha }}" ] && echo "反映しました" && exit 0
             sleep 5
           done
-          echo "反映が5分で終わりませんでした"; exit 1
+          echo "反映が6分で終わりませんでした"; exit 1

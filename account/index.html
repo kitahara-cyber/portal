@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>パスワードの変更｜インサイトセールス ポータル</title>
+<script>if(/github\.io$/.test(location.hostname))location.replace('https://main.d3jphejgrt6ycf.amplifyapp.com'+location.pathname.replace(/^\/portal/,'')+location.search+location.hash)</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=Outfit:wght@400;600&display=swap">
+<link rel="stylesheet" href="/auth/a.css">
+</head><body>
+<div class="g"><div class="card">
+  <span class="eb">INSIGHT SALES PORTAL</span>
+  <h1>パスワードの変更</h1>
+
+  <div data-view="form">
+    <form id="f-change" autocomplete="on">
+      <label>ID（メールアドレス）<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
+      <label>今のパスワード<input name="password" type="password" autocomplete="current-password" required></label>
+      <a class="left" href="/reset/">パスワードの再設定はこちら</a>
+      <label>新しいパスワード（英字と数字を両方含む10文字以上）<input name="newPassword" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>新しいパスワード（確認）<input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button type="submit">変更する</button>
+      <p class="err" aria-live="polite"></p>
+      <a href="/">ログイン画面へ戻る</a>
+    </form>
+  </div>
+
+  <div data-view="done" hidden>
+    <div class="ok">✓</div>
+    <p>パスワードを変更しました。ご登録のメールアドレスへ、お知らせを送りました。次回から、新しいパスワードでログインしてください。</p>
+    <p><button type="button" id="open">ポータルを開く</button></p>
+  </div>
+</div></div>
+<script src="/auth/a.js"></script>
+<script>
+(()=>{let d;
+PA.form('f-change',async v=>{PA.same(v);d=await PA.api('change',{email:v.email,password:v.password,newPassword:v.newPassword});PA.show('done')});
+document.getElementById('open').addEventListener('click',()=>PA.open(d));
+})();
+</script>
+</body></html>

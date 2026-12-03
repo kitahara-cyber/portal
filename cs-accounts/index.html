@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<title>お客様のログイン登録の状況｜社内用</title>
+<script>if(/github\.io$/.test(location.hostname))location.replace('https://main.d3jphejgrt6ycf.amplifyapp.com'+location.pathname.replace(/^\/portal/,'')+location.search+location.hash)</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=Outfit:wght@400;600&display=swap">
+<link rel="stylesheet" href="/auth/a.css">
+</head><body>
+<div class="g"><div class="card wide">
+  <span class="eb">INTERNAL ／ 社外秘</span>
+  <h1>お客様のログイン登録の状況</h1>
+
+  <div data-view="gate">
+    <form id="f-ops" autocomplete="off" style="max-width:400px">
+      <p>社内ポータルのパスワードを入力してください。</p>
+      <label>パスワード<input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">開く</button>
+      <p class="err" aria-live="polite"></p>
+    </form>
+  </div>
+
+  <div data-view="list" hidden>
+    <p id="sum"></p>
+    <p>お客様が決めたパスワードは、暗号化して保存しているので表示できません。お客様が忘れたときは、ログイン画面の「パスワードの再設定はこちら」を案内してください。</p>
+    <div class="scroll"><table>
+      <thead><tr><th>ポータル</th><th>メールアドレス</th><th>登録した日時</th><th>最後に変更した日時</th><th>最後のログイン</th><th>変更の履歴</th><th>公開の状態</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table></div>
+  </div>
+</div></div>
+<script src="/auth/a.js"></script>
+<script>
+(()=>{const T={register:'登録',change:'変更',reset:'再設定'};
+const jst=s=>s?new Date(s).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+const td=(tr,t)=>{const c=document.createElement('td');c.textContent=t;tr.appendChild(c);return c};
+async function load(password){const d=await PA.api('ops',{password});try{sessionStorage.setItem('cs-pw',password)}catch(_){}
+ document.getElementById('sum').textContent='登録済み '+d.accounts.length+' 社 ／ お客様のポータル '+d.total+' 社';
+ const rows=document.getElementById('rows');rows.textContent='';
+ for(const a of d.accounts){const tr=document.createElement('tr');const c=td(tr,'');const l=document.createElement('a');l.href='/'+a.place;l.textContent=a.place.replace(/\/$/,'');c.appendChild(l);
+  td(tr,a.email);td(tr,jst(a.registeredAt));td(tr,jst(a.changedAt));td(tr,jst(a.lastLoginAt));
+  td(tr,(a.history||[]).slice().reverse().map(h=>jst(h.t)+' '+(T[h.type]||h.type)).join('\n')).style.whiteSpace='pre';
+  td(tr,a.publishError?'エラー：'+a.publishError:a.live?'反映済み':'反映中（1〜2分）');rows.appendChild(tr)}
+ if(!d.accounts.length){const tr=document.createElement('tr');td(tr,'まだ登録したお客様はいません。').colSpan=7;rows.appendChild(tr)}
+ PA.show('list')}
+PA.form('f-ops',v=>load(v.password));
+try{const p=sessionStorage.getItem('cs-pw');if(p)load(p).catch(()=>{})}catch(_){}
+})();
+</script>
+</body></html>

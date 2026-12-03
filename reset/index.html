@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>パスワードの再設定｜インサイトセールス ポータル</title>
+<script>if(/github\.io$/.test(location.hostname))location.replace('https://main.d3jphejgrt6ycf.amplifyapp.com'+location.pathname.replace(/^\/portal/,'')+location.search+location.hash)</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=Outfit:wght@400;600&display=swap">
+<link rel="stylesheet" href="/auth/a.css">
+</head><body>
+<div class="g"><div class="card">
+  <span class="eb">INSIGHT SALES PORTAL</span>
+  <h1>パスワードの再設定</h1>
+
+  <div data-view="ask">
+    <form id="f-forgot" autocomplete="on">
+      <p>ご登録のメールアドレスを入力してください。再設定用のURLをメールで送ります。</p>
+      <label>ご登録のメールアドレス<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
+      <button type="submit">再設定用のメールを送る</button>
+      <p class="err" aria-live="polite"></p>
+      <a href="/">ログイン画面へ戻る</a>
+    </form>
+  </div>
+
+  <div data-view="sent" hidden>
+    <div class="ok">✓</div>
+    <p>受け付けました。入力したメールアドレスが登録されている場合、再設定用のURLをメールで送ります。URLは60分間だけ使えます。</p>
+    <p>メールが届かないときは、迷惑メールのフォルダも確かめてください。まだ登録していない方は、ログイン画面の「はじめての方」から登録してください。</p>
+    <p><a href="/">ログイン画面へ戻る</a></p>
+  </div>
+
+  <div data-view="set" hidden>
+    <form id="f-reset" autocomplete="on">
+      <p>新しいパスワードを決めてください。</p>
+      <label>新しいパスワード（英字と数字を両方含む10文字以上）<input name="newPassword" type="password" autocomplete="new-password" minlength="10" required></label>
+      <label>新しいパスワード（確認）<input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label>
+      <button type="submit">パスワードを決める</button>
+      <p class="err" aria-live="polite"></p>
+    </form>
+  </div>
+
+  <div data-view="done" hidden>
+    <div class="ok">✓</div>
+    <p>新しいパスワードを設定しました。ログイン画面から、新しいパスワードでログインしてください。</p>
+    <p><a href="/">ログイン画面へ戻る</a></p>
+  </div>
+</div></div>
+<script src="/auth/a.js"></script>
+<script>
+(()=>{const token=(location.hash.match(/t=([\w-]+)/)||[])[1];
+if(token){history.replaceState(null,'',location.pathname);PA.show('set')}
+PA.form('f-forgot',async v=>{await PA.api('forgot',v);PA.show('sent')});
+PA.form('f-reset',async v=>{PA.same(v);await PA.api('reset',{token,newPassword:v.newPassword});PA.show('done')});
+})();
+</script>
+</body></html>
