@@ -1,5 +1,5 @@
 // ポータルの認証 API（Lambda 関数 URL。Amplify の /api/<*> から中継される）
-// 入口: enter(ご案内したパスワード) / register(初回登録) / login / unlock(各ページの入力画面)
+// 入口: enter(ご案内したパスワード) / signup・confirm(初回登録。メールアドレスの確認つき) / login / unlock(各ページの入力画面)
 //       change(変更) / forgot・reset(再設定) / ops(運営の一覧)
 import crypto from 'node:crypto';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
@@ -83,26 +83,43 @@ const H = {
     if (await getAcc(r.p)) throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
     return { needRegister: true };
   },
-  async register({ password, email, newPassword }, ip) {
+  // 初回の登録 1/2: ご案内したパスワード（初回登録用URLに入っている）とメールアドレスを受け、確認メールを送る
+  async signup({ password, email }, ip) {
     await limit(`enter#${ip}`, 20); await limit('enter#all', 600);
     const r = (await routes())[rid(String(password || ''))];
     if (!r || !isCustomer(r.p)) throw new Fail(401, 'bad', 'ご案内したパスワードが違います。最初からやり直してください。');
     email = normEmail(email);
     if (!okEmail(email)) throw new Fail(400, 'email', 'メールアドレスの形を確かめてください。');
-    if (pwProblem(newPassword) || newPassword === password) throw PW_RULE;
-    const t = iso(), acc = { pk: `ACC#${r.p}`, place: r.p, sk: r.k, email, pwHash: hashPw(newPassword), origKey: password, pageKey: newKey(), registeredAt: t, changedAt: t, lastLoginAt: t, history: [{ t, type: 'register' }] };
+    if (await getAcc(r.p)) throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
+    await limit(`signup#${r.p}`, 5); await limit(`signup#${email}`, 3);
+    // ほかの組織で使われているメールアドレスには送らない（画面の応答は同じにして、登録の有無を教えない）
+    if (!(await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item) {
+      const token = crypto.randomBytes(32).toString('base64url');
+      await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `VERIFY#${crypto.createHash('sha256').update(token).digest('hex')}` }, UpdateExpression: 'SET place = :p, sk = :k, email = :e, origKey = :o, #t = :ttl', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':p': r.p, ':k': r.k, ':e': email, ':o': password, ':ttl': now() + 3600 } }));
+      await mail(email, '【インサイトセールス ポータル】メールアドレスの確認', ['インサイトセールス ポータルの登録を受け付けました。', '次のURLを開き、パスワードを決めてください。URLは60分間だけ使えます。', '', `${SITE_URL}/#verify=${token}`]);
+    }
+    return { ok: true };
+  },
+  // 初回の登録 2/2: 確認メールのURLから、パスワードを決めて登録を終える
+  async confirm({ token, newPassword }, ip) {
+    await limit(`reset#${ip}`, 10); await limit('confirm#all', 600);
+    const pk = `VERIFY#${crypto.createHash('sha256').update(String(token || '')).digest('hex')}`;
+    const v = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk } }))).Item;
+    if (!v || v.ttl <= now()) throw new Fail(400, 'expired', 'このURLは使えません。有効期限が切れたか、すでに使われています。もう一度、最初から登録してください。');
+    if (pwProblem(newPassword) || newPassword === v.origKey) throw PW_RULE;
+    const t = iso(), acc = { pk: `ACC#${v.place}`, place: v.place, sk: v.sk, email: v.email, pwHash: hashPw(newPassword), origKey: v.origKey, pageKey: newKey(), registeredAt: t, changedAt: t, lastLoginAt: t, history: [{ t, type: 'register' }] };
     try {
       await db.send(new TransactWriteCommand({ TransactItems: [
         { Put: { TableName: TABLE, Item: acc, ConditionExpression: 'attribute_not_exists(pk)' } },
-        { Put: { TableName: TABLE, Item: { pk: `EMAIL#${email}`, place: r.p }, ConditionExpression: 'attribute_not_exists(pk)' } }] }));
+        { Put: { TableName: TABLE, Item: { pk: `EMAIL#${v.email}`, place: v.place }, ConditionExpression: 'attribute_not_exists(pk)' } },
+        { Delete: { TableName: TABLE, Key: { pk }, ConditionExpression: 'attribute_exists(pk)' } }] }));
     } catch (e) {
       if (e.name !== 'TransactionCanceledException') throw e;
       if (e.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed') throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
-      if (e.CancellationReasons?.[1]?.Code !== 'ConditionalCheckFailed') throw e;
-      throw new Fail(409, 'email_used', 'このメールアドレスは、別のポータルで登録されています。別のメールアドレスを入力してください。');
+      throw new Fail(400, 'expired', 'このURLは使えません。もう一度、最初から登録してください。');
     }
     await publish();
-    await mail(email, '【インサイトセールス ポータル】登録が完了しました', ['インサイトセールス ポータルの登録が完了しました。', '次回から、ご登録のメールアドレスと、お決めいただいたパスワードでログインしてください。', 'これまでご案内していたパスワードは使えなくなります。', '', `ログイン：${SITE_URL}/`]).catch(e => console.error('mail', e.name));
+    await mail(v.email, '【インサイトセールス ポータル】登録が完了しました', ['インサイトセールス ポータルの登録が完了しました。', '次回から、ご登録のメールアドレスと、お決めいただいたパスワードでログインしてください。', '', `ログイン：${SITE_URL}/`]).catch(e => console.error('mail', e.name));
     return opened(acc);
   },
   async login({ email, password }, ip) {

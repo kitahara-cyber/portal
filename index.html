@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow">
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
 <title>インサイトセールス ポータル</title>
 <script>if(/github\.io$/.test(location.hostname))location.replace('https://main.d3jphejgrt6ycf.amplifyapp.com'+location.pathname.replace(/^\/portal/,'')+location.search+location.hash)</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,7 +21,7 @@
     <hr class="hr">
     <div class="note">
       <h2>はじめての方</h2>
-      <p>ご案内したパスワードを使って、メールアドレスと新しいパスワードを登録してください。</p>
+      <p>ご案内したパスワードを使って、メールアドレスを登録してください。確認用のメールから、パスワードを決められます。</p>
       <button class="sub" type="button" id="to-first">ご案内したパスワードで始める</button>
     </div>
     <p style="margin-top:14px"><a href="/account/">パスワードを変更する</a></p>
@@ -37,12 +37,26 @@
     </form>
   </div>
 
-  <div data-view="register" hidden>
-    <form id="f-register" autocomplete="on">
-      <h2>メールアドレスとパスワードの登録</h2>
-      <p>次回から、ここで決めたメールアドレスとパスワードでログインします。ご案内したパスワードは、登録のあと使えなくなります。</p>
-      <p>登録は、お客様ご本人が行ってください。</p>
+  <div data-view="email" hidden>
+    <form id="f-email" autocomplete="on">
+      <h2>メールアドレスの登録</h2>
+      <p>ログインに使うメールアドレスを入力してください。確認用のメールを送ります。登録は、お客様ご本人が行ってください。</p>
       <label>ID（メールアドレス）<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
+      <button type="submit">確認用のメールを送る</button>
+      <p class="err" aria-live="polite"></p>
+    </form>
+  </div>
+
+  <div data-view="sent" hidden>
+    <div class="ok">✓</div>
+    <p>確認用のメールを送りました。メールに書かれたURLを開き、パスワードを決めてください。URLは60分間だけ使えます。</p>
+    <p>メールが届かないときは、迷惑メールのフォルダを確かめてください。メールアドレスを入れ間違えたときは、初回登録用のURLをもう一度開いてやり直してください。</p>
+  </div>
+
+  <div data-view="setpw" hidden>
+    <form id="f-setpw" autocomplete="on">
+      <h2>パスワードの設定</h2>
+      <p>メールアドレスを確認しました。ログインに使うパスワードを決めてください。</p>
       <label>新しいパスワード（英字と数字を両方含む10文字以上）<input name="newPassword" type="password" autocomplete="new-password" minlength="10" required></label>
       <label>新しいパスワード（確認）<input name="confirm" type="password" autocomplete="new-password" minlength="10" required></label>
       <button type="submit">登録してポータルを開く</button>
@@ -52,15 +66,18 @@
 </div></div>
 <script src="/auth/a.js"></script>
 <script>
-(()=>{let init='';
+(()=>{let init='',token='';
+const begin=async pw=>{const d=await PA.api('enter',{password:pw});if(d.needRegister){init=pw;PA.show('email')}else PA.open(d)};
 document.getElementById('to-first').addEventListener('click',()=>PA.show('first'));
 PA.form('f-login',async v=>PA.open(await PA.api('login',v)));
-PA.form('f-first',async v=>{const d=await PA.api('enter',v);if(d.needRegister){init=v.password;PA.show('register')}else PA.open(d)});
-PA.form('f-register',async v=>{PA.same(v);PA.open(await PA.api('register',{password:init,email:v.email,newPassword:v.newPassword}))});
-// 初回登録用のURL（#first=ご案内したパスワード）で来たとき。社内ポータルの「コピー」と、各ページの入力画面から来る
-const fm=location.hash.match(/first=([^&]+)/);
-if(fm){history.replaceState(null,'',location.pathname);const pw=decodeURIComponent(fm[1]);
- PA.api('enter',{password:pw}).then(d=>{if(d.needRegister){init=pw;PA.show('register')}else PA.open(d)}).catch(x=>{document.querySelector('#f-login .err').textContent=x.message});}
+PA.form('f-first',v=>begin(v.password));
+PA.form('f-email',async v=>{await PA.api('signup',{password:init,email:v.email});PA.show('sent')});
+PA.form('f-setpw',async v=>{PA.same(v);PA.open(await PA.api('confirm',{token,newPassword:v.newPassword}))});
+// 初回登録用のURL（#first=…。社内ポータルの「コピー」と各ページの入力画面から来る）と、確認メールのURL（#verify=…）
+const fm=location.hash.match(/first=([^&]+)/),vm=location.hash.match(/verify=([\w-]+)/);
+if(fm||vm)history.replaceState(null,'',location.pathname);
+if(vm){token=vm[1];PA.show('setpw')}
+else if(fm)begin(decodeURIComponent(fm[1])).catch(x=>{document.querySelector('#f-login .err').textContent=x.message});
 })();
 </script>
 </body></html>
