@@ -34,13 +34,15 @@
 const jst=s=>s?new Date(s).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 const td=(tr,t)=>{const c=document.createElement('td');c.textContent=t;tr.appendChild(c);return c};
 async function load(password){const d=await PA.api('ops',{password});try{sessionStorage.setItem('cs-pw',password)}catch(_){}
- document.getElementById('sum').textContent='登録済み '+d.accounts.length+' 社 ／ お客様のポータル '+d.total+' 社';
+ document.getElementById('sum').textContent='登録済み '+d.accounts.length+' 社 ／ メール登録のみ '+(d.invited||[]).length+' 社 ／ お客様のポータル '+d.total+' 社';
  const rows=document.getElementById('rows');rows.textContent='';
  for(const a of d.accounts){const tr=document.createElement('tr');const c=td(tr,'');const l=document.createElement('a');l.href='/'+a.place;l.textContent=a.place.replace(/\/$/,'');c.appendChild(l);
   td(tr,a.email);td(tr,jst(a.registeredAt));td(tr,jst(a.changedAt));td(tr,jst(a.lastLoginAt));
   td(tr,(a.history||[]).slice().reverse().map(h=>jst(h.t)+' '+(T[h.type]||h.type)).join('\n')).style.whiteSpace='pre';
   td(tr,a.publishError?'エラー：'+a.publishError:a.live?'反映済み':'反映中（1〜2分）');rows.appendChild(tr)}
- if(!d.accounts.length){const tr=document.createElement('tr');td(tr,'まだ登録したお客様はいません。').colSpan=7;rows.appendChild(tr)}
+ for(const a of d.invited||[]){const tr=document.createElement('tr');const c=td(tr,'');const l=document.createElement('a');l.href='/'+a.place;l.textContent=a.place.replace(/\/$/,'');c.appendChild(l);
+  td(tr,a.email);td(tr,'—');td(tr,'—');td(tr,'—');td(tr,jst(a.invitedAt)+' メール登録');td(tr,'パスワード未設定');rows.appendChild(tr)}
+ if(!d.accounts.length&&!(d.invited||[]).length){const tr=document.createElement('tr');td(tr,'まだ登録したお客様はいません。').colSpan=7;rows.appendChild(tr)}
  PA.show('list')}
 PA.form('f-ops',v=>load(v.password));
 try{const p=sessionStorage.getItem('cs-pw');if(p)load(p).catch(()=>{})}catch(_){}

@@ -21,20 +21,21 @@
     <hr class="hr">
     <div class="note">
       <h2>はじめての方</h2>
-      <p>ご案内したパスワードを使って、メールアドレスを登録してください。確認用のメールから、パスワードを決められます。</p>
-      <button class="sub" type="button" id="to-first">ご案内したパスワードで始める</button>
+      <p>メールアドレスを入力してください。確認用のメールから、パスワードを決められます。</p>
+      <form id="f-begin" autocomplete="on">
+        <label>ID（メールアドレス）<input name="email" type="text" inputmode="email" autocomplete="username" required></label>
+        <button class="sub" type="submit">パスワードを設定する</button>
+        <p class="err" aria-live="polite"></p>
+      </form>
     </div>
     <p style="margin-top:14px"><a href="/account/">パスワードを変更する</a></p>
   </div>
 
-  <div data-view="first" hidden>
-    <form id="f-first" autocomplete="off">
-      <p>ご案内したパスワードを入力してください。</p>
-      <label>ご案内したパスワード<input name="password" type="password" autocomplete="off" required></label>
-      <button type="submit">次へ</button>
-      <p class="err" aria-live="polite"></p>
-      <a href="/">ログイン画面へ戻る</a>
-    </form>
+  <div data-view="begun" hidden>
+    <div class="ok">✓</div>
+    <p>受け付けました。入力したメールアドレスが登録の対象になっている場合、確認用のメールを送ります。メールに書かれたURLを開き、パスワードを決めてください。URLは60分間だけ使えます。</p>
+    <p>メールが届かないときは、迷惑メールのフォルダを確かめてください。それでも届かないときは、担当者までお知らせください。すでにパスワードを決めた方は、ログイン画面からログインしてください。</p>
+    <p><a href="/">ログイン画面へ戻る</a></p>
   </div>
 
   <div data-view="email" hidden>
@@ -68,9 +69,8 @@
 <script>
 (()=>{let init='',token='';
 const begin=async pw=>{const d=await PA.api('enter',{password:pw});if(d.needRegister){init=pw;PA.show('email')}else PA.open(d)};
-document.getElementById('to-first').addEventListener('click',()=>PA.show('first'));
+PA.form('f-begin',async v=>{await PA.api('begin',v);PA.show('begun')});
 PA.form('f-login',async v=>PA.open(await PA.api('login',v)));
-PA.form('f-first',v=>begin(v.password));
 PA.form('f-email',async v=>{await PA.api('signup',{password:init,email:v.email});PA.show('sent')});
 PA.form('f-setpw',async v=>{PA.same(v);PA.open(await PA.api('confirm',{token,newPassword:v.newPassword}))});
 // 初回登録用のURL（#first=…。社内ポータルの「コピー」と各ページの入力画面から来る）と、確認メールのURL（#verify=…）

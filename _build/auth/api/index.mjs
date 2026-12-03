@@ -93,12 +93,26 @@ const H = {
     if (await getAcc(r.p)) throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
     await limit(`signup#${r.p}`, 5); await limit(`signup#${email}`, 3);
     // ほかの組織で使われているメールアドレスには送らない（画面の応答は同じにして、登録の有無を教えない）
-    if (!(await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item) {
+    const used = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item;
+    if (!used || (used.pending && used.place === r.p)) {
       const token = crypto.randomBytes(32).toString('base64url');
       await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `VERIFY#${crypto.createHash('sha256').update(token).digest('hex')}` }, UpdateExpression: 'SET place = :p, sk = :k, email = :e, origKey = :o, #t = :ttl', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':p': r.p, ':k': r.k, ':e': email, ':o': password, ':ttl': now() + 3600 } }));
       await mail(email, '【インサイトセールス ポータル】メールアドレスの確認', ['インサイトセールス ポータルの登録を受け付けました。', '次のURLを開き、パスワードを決めてください。URLは60分間だけ使えます。', '', `${SITE_URL}/#verify=${token}`]);
     }
     return { ok: true };
+  },
+  // 初回の登録（ログイン画面から）: CS が登録しておいたメールアドレスなら、確認メールを送る
+  async begin({ email }, ip) {
+    email = normEmail(email);
+    await limit('forgot#all', 200); await limit(`forgot#${ip}`, 5); await limit(`forgot#${email}`, 3);
+    const e = okEmail(email) ? (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `EMAIL#${email}` } }))).Item : undefined;
+    const pre = e?.pending ? (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `PRE#${e.place}` } }))).Item : undefined;
+    if (pre && pre.email === email) {
+      const token = crypto.randomBytes(32).toString('base64url');
+      await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `VERIFY#${crypto.createHash('sha256').update(token).digest('hex')}` }, UpdateExpression: 'SET place = :p, sk = :k, email = :e, origKey = :o, #t = :ttl', ExpressionAttributeNames: { '#t': 'ttl' }, ExpressionAttributeValues: { ':p': pre.place, ':k': pre.sk, ':e': email, ':o': pre.origKey, ':ttl': now() + 3600 } }));
+      await mail(email, '【インサイトセールス ポータル】メールアドレスの確認', ['インサイトセールス ポータルの登録を受け付けました。', '次のURLを開き、パスワードを決めてください。URLは60分間だけ使えます。', '', `${SITE_URL}/#verify=${token}`]);
+    }
+    return { ok: true }; // 登録の有無は返さない
   },
   // 初回の登録 2/2: 確認メールのURLから、パスワードを決めて登録を終える
   async confirm({ token, newPassword }, ip) {
@@ -111,8 +125,9 @@ const H = {
     try {
       await db.send(new TransactWriteCommand({ TransactItems: [
         { Put: { TableName: TABLE, Item: acc, ConditionExpression: 'attribute_not_exists(pk)' } },
-        { Put: { TableName: TABLE, Item: { pk: `EMAIL#${v.email}`, place: v.place }, ConditionExpression: 'attribute_not_exists(pk)' } },
-        { Delete: { TableName: TABLE, Key: { pk }, ConditionExpression: 'attribute_exists(pk)' } }] }));
+        { Put: { TableName: TABLE, Item: { pk: `EMAIL#${v.email}`, place: v.place }, ConditionExpression: 'attribute_not_exists(pk) OR (pending = :t AND place = :p)', ExpressionAttributeValues: { ':t': true, ':p': v.place } } },
+        { Delete: { TableName: TABLE, Key: { pk }, ConditionExpression: 'attribute_exists(pk)' } },
+        { Delete: { TableName: TABLE, Key: { pk: `PRE#${v.place}` } } }] }));
     } catch (e) {
       if (e.name !== 'TransactionCanceledException') throw e;
       if (e.CancellationReasons?.[0]?.Code === 'ConditionalCheckFailed') throw new Fail(409, 'registered', 'すでに登録が済んでいます。IDとパスワードでログインしてください。');
@@ -202,6 +217,27 @@ const H = {
     console.log(JSON.stringify({ event: 'proxy', place, registered: !!acc }));
     return { ticket, registered: !!acc };
   },
+  // CS が、お客様のメールアドレスを組織にひも付ける（社内ポータルの一覧から）。お客様はこのメールアドレスだけで初回の登録を始められる
+  async invite({ password, place, email, candidates }, ip) {
+    await limit('ops#all', 600); await limit(`ops#${ip}`, 120);
+    const R = await routes();
+    if (R[rid(String(password || ''))]?.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
+    place = String(place || ''); email = normEmail(email);
+    const route = Object.values(R).find(r => r.p === place);
+    if (!route || !isCustomer(place)) throw new Fail(404, 'no_place', 'このお客様のページは見つかりません。');
+    if (!okEmail(email)) throw new Fail(400, 'email', 'メールアドレスの形を確かめてください。');
+    if (await getAcc(place)) throw new Fail(409, 'registered', 'このお客様は、すでに登録が済んでいます。');
+    const origKey = (Array.isArray(candidates) ? candidates : []).slice(0, 30).find(c => typeof c === 'string' && c.length <= 128 && R[rid(c)]?.p === place);
+    if (!origKey) throw new Fail(400, 'no_key', 'このお客様のページの鍵を画面から読み取れませんでした。');
+    const prev = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `PRE#${place}` } }))).Item;
+    const tx = [
+      { Put: { TableName: TABLE, Item: { pk: `EMAIL#${email}`, place, pending: true }, ConditionExpression: 'attribute_not_exists(pk) OR (pending = :t AND place = :p)', ExpressionAttributeValues: { ':t': true, ':p': place } } },
+      { Put: { TableName: TABLE, Item: { pk: `PRE#${place}`, place, sk: route.k, email, origKey, invitedAt: iso() } } }];
+    if (prev && prev.email !== email) tx.push({ Delete: { TableName: TABLE, Key: { pk: `EMAIL#${prev.email}` }, ConditionExpression: 'pending = :t AND place = :p', ExpressionAttributeValues: { ':t': true, ':p': place } } });
+    try { await db.send(new TransactWriteCommand({ TransactItems: tx })); }
+    catch (e) { if (e.name !== 'TransactionCanceledException') throw e; throw new Fail(409, 'email_used', 'このメールアドレスは、別の組織で使われています。'); }
+    return { ok: true, email };
+  },
   // 券を鍵に替える（60秒・1回だけ）
   async ticket({ ticket }) {
     await limit('ticket#all', 600);
@@ -217,11 +253,12 @@ const H = {
     if (!r || r.p !== 'cs-internal/') throw new Fail(401, 'bad', 'パスワードが違います。');
     const items = []; let ExclusiveStartKey;
     do {
-      const s = await db.send(new ScanCommand({ TableName: TABLE, FilterExpression: 'begins_with(pk, :a)', ExpressionAttributeValues: { ':a': 'ACC#' }, ExclusiveStartKey }));
+      const s = await db.send(new ScanCommand({ TableName: TABLE, FilterExpression: 'begins_with(pk, :a) OR begins_with(pk, :b)', ExpressionAttributeValues: { ':a': 'ACC#', ':b': 'PRE#' }, ExclusiveStartKey }));
       items.push(...s.Items); ExclusiveStartKey = s.LastEvaluatedKey;
     } while (ExclusiveStartKey);
     const total = Object.values(await routes()).filter(x => isCustomer(x.p)).length;
-    return { total, accounts: items.map(a => ({ place: a.place, email: a.email, registeredAt: a.registeredAt, changedAt: a.changedAt, lastLoginAt: a.lastLoginAt, history: a.history, live: a.pageKey === a.liveKey, publishError: a.publishError })).sort((x, y) => (y.changedAt || '').localeCompare(x.changedAt || '')) };
+    const invited = items.filter(a => a.pk.startsWith('PRE#')).map(a => ({ place: a.place, email: a.email, invitedAt: a.invitedAt }));
+    return { total, invited, accounts: items.filter(a => a.pk.startsWith('ACC#')).map(a => ({ place: a.place, email: a.email, registeredAt: a.registeredAt, changedAt: a.changedAt, lastLoginAt: a.lastLoginAt, history: a.history, live: a.pageKey === a.liveKey, publishError: a.publishError })).sort((x, y) => (y.changedAt || '').localeCompare(x.changedAt || '')) };
   },
 };
 

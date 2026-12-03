@@ -2,12 +2,15 @@
 // ・「顧客ポータル」の一覧で、パスワードを表示しない
 // ・場所（c/5502/ など）を押すと、パスワードの入力なしでお客様のページを開く（代理ログイン）
 // ・「コピー」は、未登録なら初回登録用のURL、登録済みならログイン画面のURLをコピーする
+// ・「メール登録」で、お客様のメールアドレスを組織にひも付ける（お客様はログイン画面でそのメールアドレスを入れるだけで登録を始められる）
 (()=>{const PLACE=/^(c\/\d+\/|acronet\/|aiclick\/)$/,PATH=/^\/(c\/\d+\/|acronet\/|aiclick\/)(.*)$/,PWLIKE=/^[A-Za-z0-9][\w.\-]{5,40}$/;
-const pwOf=new WeakMap(),placeOf=new WeakMap();let reg=null;
+const pwOf=new WeakMap(),placeOf=new WeakMap();let reg=null,inv=new Map();
+const label=pl=>reg&&reg.has(pl)?"登録済み":inv.has(pl)?"メール登録済み（"+inv.get(pl)+"）":"未登録";
+const paint=()=>document.querySelectorAll("[data-pp-state]").forEach(b=>{b.textContent=label(b.dataset.ppState)});
 const csPw=()=>{try{return sessionStorage.getItem(SK)}catch(_){return null}};
 const leafText=el=>el.children.length===0?(el.textContent||"").trim():"";
-async function loadReg(){if(reg||!csPw())return;reg=new Set();try{const r=await fetch("/api/ops",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw()})});if(r.ok)for(const a of (await r.json()).accounts)reg.add(a.place)}catch(_){}
- document.querySelectorAll("[data-pp-state]").forEach(b=>{b.textContent=reg.has(b.dataset.ppState)?"登録済み":"未登録"})}
+async function loadReg(){if(reg||!csPw())return;reg=new Set();try{const r=await fetch("/api/ops",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw()})});if(r.ok){const d=await r.json();for(const a of d.accounts)reg.add(a.place);for(const a of d.invited||[])inv.set(a.place,a.email)}}catch(_){}
+ paint()}
 async function go(place,rest,hash,pw){const plain="/"+place+(rest||"")+(hash||"");try{if(!csPw())return plain;
  const r=await fetch("/api/proxy",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw(),place,candidates:pw?[pw]:[]})});const d=await r.json();
  return d.ticket?"/"+place+(rest||"")+"#proxy="+d.ticket:plain}catch(_){return plain}}
@@ -16,14 +19,19 @@ const openTab=(place,rest,hash,pw)=>{const w=window.open0("about:blank");go(plac
 function scan(){for(const el of document.querySelectorAll("#app *")){if(el.dataset.pp||!PLACE.test(leafText(el)))continue;el.dataset.pp="1";const place=leafText(el);
   let row=el.parentElement;for(let i=0;i<3&&row&&!row.querySelector("button");i++)row=row.parentElement;row=row||el.parentElement;
   let pw="";for(const x of row.querySelectorAll("*")){const t=leafText(x);if(x===el||!t||PLACE.test(t)||!PWLIKE.test(t)||x.tagName==="BUTTON")continue;if(x.className!==el.className)continue;
-   pw=t;x.dataset.ppState=place;x.textContent=reg?(reg.has(place)?"登録済み":"未登録"):"…";break}
+   pw=t;x.dataset.ppState=place;x.textContent=reg?label(place):"…";break}
   pwOf.set(el,pw);placeOf.set(row,{place,pw});
   el.style.cursor="pointer";el.style.textDecoration="underline";el.title="パスワードなしでお客様のページを開く";el.setAttribute("role","link");el.tabIndex=0;
-  for(const b of row.querySelectorAll("button"))if(leafText(b)==="コピー"){placeOf.set(b,{place,pw})}}
+  for(const b of row.querySelectorAll("button"))if(leafText(b)==="コピー"){placeOf.set(b,{place,pw});
+   if(pw){const m=b.cloneNode(false);m.textContent="メール登録";m.dataset.ppInvite=place;m.style.marginLeft="6px";pwOf.set(m,pw);b.after(m)}}}
  if(document.querySelector("[data-pp]"))loadReg()}
 document.addEventListener("click",e=>{const t=e.target;if(!t||!t.closest)return;
  const chip=t.closest("[data-pp]");
  if(chip){e.preventDefault();e.stopPropagation();openTab(leafText(chip),"","",pwOf.get(chip));return}
+ const ib=t.closest("[data-pp-invite]");
+ if(ib){e.preventDefault();e.stopPropagation();const place=ib.dataset.ppInvite;if(reg&&reg.has(place)){ib.textContent="登録済みです";return}
+  const email=window.prompt("お客様のメールアドレスを入力してください。\nお客様は、ログイン画面でこのメールアドレスを入れるとパスワードを設定できます。",inv.get(place)||"");if(!email)return;
+  fetch("/api/invite",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw(),place,email,candidates:[pwOf.get(ib)]})}).then(async r=>{const d=await r.json().catch(()=>({}));if(r.ok){inv.set(place,d.email);paint();ib.textContent="登録しました"}else ib.textContent=d.message||"登録できませんでした";setTimeout(()=>{ib.textContent="メール登録"},4000)});return}
  const btn=t.closest("button");const info=btn&&placeOf.get(btn);
  if(info){e.preventDefault();e.stopPropagation();const registered=reg&&reg.has(info.place);
   const text=registered||!info.pw?"インサイトセールス ポータル（ログイン）\n"+location.origin+"/":"インサイトセールス ポータル（初回のご登録）\n"+location.origin+"/#first="+encodeURIComponent(info.pw);
