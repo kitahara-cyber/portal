@@ -16,5 +16,9 @@ document.addEventListener("submit",async e=>{const f=e.target;if(!f||f.id!=="gf"
   const r=await fetch("/api/ticket",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({ticket:pm[1]})});
   if(r.ok){const d=await r.json();sessionStorage.setItem("portal-keys",JSON.stringify(d.keys))}}
  // ログイン直後は鍵が複数あることがある（公開の反映待ち）。ページ自身が試さない方の鍵をここで試す
- for(const k of JSON.parse(sessionStorage.getItem("portal-keys")||"[]")){if(k===own)continue;try{await unlock(k);if(document.getElementById("gate"))tryPw(k,true);return}catch(_){}}}catch(_){}})();
+ for(const k of JSON.parse(sessionStorage.getItem("portal-keys")||"[]")){if(k===own)continue;try{await unlock(k);if(document.getElementById("gate"))tryPw(k,true);return}catch(_){}}
+ // 社内ポータルに入っているタブ（その中の「開く」の枠も同じ）なら、社内ポータルのパスワードで鍵をもらう
+ const cs=sessionStorage.getItem("cs-pw");if(!cs)return;await new Promise(r=>setTimeout(r,1500));if(!document.getElementById("gate"))return;
+ const r=await fetch("/api/unlock",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({place:PL,password:cs})});if(!r.ok)return;const d=await r.json();
+ for(const k of d.keys||[]){try{await unlock(k);if(document.getElementById("gate"))tryPw(k,true);return}catch(_){}}}catch(_){}})();
 })();

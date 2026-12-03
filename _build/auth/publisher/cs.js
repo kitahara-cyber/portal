@@ -29,9 +29,7 @@ document.addEventListener("click",e=>{const t=e.target;if(!t||!t.closest)return;
  const chip=t.closest("[data-pp]");
  if(chip){e.preventDefault();e.stopPropagation();openTab(leafText(chip),"","",pwOf.get(chip));return}
  const ib=t.closest("[data-pp-invite]");
- if(ib){e.preventDefault();e.stopPropagation();const place=ib.dataset.ppInvite;if(reg&&reg.has(place)){ib.textContent="登録済みです";return}
-  const email=window.prompt("お客様のメールアドレスを入力してください。\nお客様は、ログイン画面でこのメールアドレスを入れるとパスワードを設定できます。",inv.get(place)||"");if(!email)return;
-  fetch("/api/invite",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw(),place,email,candidates:[pwOf.get(ib)]})}).then(async r=>{const d=await r.json().catch(()=>({}));if(r.ok){inv.set(place,d.email);paint();ib.textContent="登録しました"}else ib.textContent=d.message||"登録できませんでした";setTimeout(()=>{ib.textContent="メール登録"},4000)});return}
+ if(ib){e.preventDefault();e.stopPropagation();invite(ib.dataset.ppInvite,pwOf.get(ib),ib);return}
  const btn=t.closest("button");const info=btn&&placeOf.get(btn);
  if(info){e.preventDefault();e.stopPropagation();const registered=reg&&reg.has(info.place);
   const text=registered||!info.pw?"インサイトセールス ポータル（ログイン）\n"+location.origin+"/":"インサイトセールス ポータル（初回のご登録）\n"+location.origin+"/#first="+encodeURIComponent(info.pw);
@@ -42,5 +40,16 @@ document.addEventListener("click",e=>{const t=e.target;if(!t||!t.closest)return;
 function parse(h){try{const u=new URL(h,location.href);let p=u.pathname;if(/github\.io$/.test(u.hostname))p=p.replace(/^\/portal/,"");else if(u.origin!==location.origin)return null;const m=PATH.exec(p);return m?{place:m[1],rest:m[2]+u.search,hash:u.hash}:null}catch(_){return null}}
 window.open0=window.open.bind(window);
 window.open=function(u,...rest){const m=u&&parse(String(u));if(!m)return window.open0(u,...rest);const w=window.open0("about:blank",...rest);go(m.place,m.rest,m.hash).then(x=>{if(w)w.location.href=x;else location.href=x});return w};
-new MutationObserver(()=>{clearTimeout(scan.t);scan.t=setTimeout(scan,150)}).observe(document.documentElement,{childList:true,subtree:true});scan();
+// 設定シートに無いテスト用のポータルを、一覧のすぐ上に出す（一覧そのものはシートから作られるので行を足せない）
+const TESTS=[{place:"c/9999/",name:"郷テスト"}];
+function tests(){if(document.getElementById("pp-tests"))return;let head=null;for(const el of document.querySelectorAll("#app *"))if(leafText(el).startsWith("URL／パスワード")){head=el;break}if(!head)return;
+ const table=head.closest("table")||head.parentElement.parentElement||head.parentElement;const box=document.createElement("div");box.id="pp-tests";box.style.cssText="margin:12px 0;padding:12px 16px;border:1px dashed currentColor;border-radius:12px;font-size:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;opacity:.9";
+ for(const t of TESTS){const n=document.createElement("b");n.textContent="テスト用："+t.name;const c=document.createElement("span");c.textContent=t.place;const st=document.createElement("span");st.dataset.ppState=t.place;st.textContent=reg?label(t.place):"…";
+  const mk=(txt,fn)=>{const b=document.createElement("button");b.type="button";b.textContent=txt;b.style.cssText="font:inherit;font-size:13px;padding:4px 14px;border-radius:999px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer";b.addEventListener("click",e=>{e.stopPropagation();fn(b)});return b};
+  box.append(n,c,st,mk("開く",()=>openTab(t.place,"","","")),mk("メール登録",b=>invite(t.place,"",b)))}
+ table.before(box);loadReg()}
+function invite(place,pw,ib){if(reg&&reg.has(place)){ib.textContent="登録済みです";return}
+ const email=window.prompt("お客様のメールアドレスを入力してください。\nお客様は、ログイン画面でこのメールアドレスを入れるとパスワードを設定できます。",inv.get(place)||"");if(!email)return;
+ fetch("/api/invite",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({password:csPw(),place,email,candidates:pw?[pw]:[]})}).then(async r=>{const d=await r.json().catch(()=>({}));if(r.ok){inv.set(place,d.email);paint();ib.textContent="登録しました"}else ib.textContent=d.message||"登録できませんでした";setTimeout(()=>{ib.textContent="メール登録"},4000)})}
+new MutationObserver(()=>{clearTimeout(scan.t);scan.t=setTimeout(()=>{scan();tests()},150)}).observe(document.documentElement,{childList:true,subtree:true});scan();tests();
 })();

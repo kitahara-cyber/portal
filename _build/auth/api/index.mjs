@@ -54,6 +54,7 @@ async function accByEmail(email) {
   return e ? getAcc(e.place) : undefined;
 }
 // いま公開中の鍵を先頭に、反映待ちの新しい鍵を後ろに返す（反映には1〜2分かかる）
+const savedKey = async place => (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `KEY#${place}` } }))).Item?.origKey;
 const keysOf = a => [...new Set([a.liveKey ?? a.origKey, a.pageKey, ...(a.prevKey && now() - (a.liveAt || 0) < 600 ? [a.prevKey] : [])])];
 const opened = a => ({ p: a.place, k: a.sk, keys: keysOf(a) });
 const publish = () => lam.send(new InvokeCommand({ FunctionName: PUBLISHER, InvocationType: 'Event', Payload: Buffer.from('{"reason":"account"}') }));
@@ -154,6 +155,8 @@ const H = {
     if (!acc) {
       const r = (await routes())[rid(password)];
       if (r && r.p === place) return { needRegister: true };
+      // 社内ポータルのタブから未登録のお客様のページを開いたとき（失敗として数えない）
+      if (r?.p === 'cs-internal/') { const k = await savedKey(place); return { p: place, keys: k ? [k] : [] }; }
       throw await wrong();
     }
     if (!checkPw(password, acc.pwHash)) {
@@ -210,7 +213,7 @@ const H = {
     if (!route || !isCustomer(place)) throw new Fail(404, 'no_place', 'このお客様のページは見つかりません。');
     const acc = await getAcc(place);
     let keys = acc ? keysOf(acc) : undefined;
-    if (!keys) { const c = (Array.isArray(candidates) ? candidates : []).slice(0, 30).find(c => typeof c === 'string' && c.length <= 128 && R[rid(c)]?.p === place); if (c) keys = [c]; }
+    if (!keys) { const c = (Array.isArray(candidates) ? candidates : []).slice(0, 30).find(c => typeof c === 'string' && c.length <= 128 && R[rid(c)]?.p === place) ?? await savedKey(place); if (c) keys = [c]; }
     if (!keys) return { manual: true };
     const ticket = crypto.randomBytes(24).toString('base64url');
     await db.send(new UpdateCommand({ TableName: TABLE, Key: { pk: `TICKET#${crypto.createHash('sha256').update(ticket).digest('hex')}` }, UpdateExpression: 'SET place = :p, sk = :k, #keys = :ks, #t = :ttl', ExpressionAttributeNames: { '#t': 'ttl', '#keys': 'keys' }, ExpressionAttributeValues: { ':p': place, ':k': route.k, ':ks': keys, ':ttl': now() + 60 } }));
@@ -227,7 +230,7 @@ const H = {
     if (!route || !isCustomer(place)) throw new Fail(404, 'no_place', 'このお客様のページは見つかりません。');
     if (!okEmail(email)) throw new Fail(400, 'email', 'メールアドレスの形を確かめてください。');
     if (await getAcc(place)) throw new Fail(409, 'registered', 'このお客様は、すでに登録が済んでいます。');
-    const origKey = (Array.isArray(candidates) ? candidates : []).slice(0, 30).find(c => typeof c === 'string' && c.length <= 128 && R[rid(c)]?.p === place);
+    const origKey = (Array.isArray(candidates) ? candidates : []).slice(0, 30).find(c => typeof c === 'string' && c.length <= 128 && R[rid(c)]?.p === place) ?? await savedKey(place);
     if (!origKey) throw new Fail(400, 'no_key', 'このお客様のページの鍵を画面から読み取れませんでした。');
     const prev = (await db.send(new GetCommand({ TableName: TABLE, Key: { pk: `PRE#${place}` } }))).Item;
     const tx = [
