@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/authorize", "destination": "/api/authorize" },
+    { "source": "/token", "destination": "/api/token" },
+    { "source": "/register", "destination": "/api/register" },
+    { "source": "/oauth/callback", "destination": "/api/callback" },
+    { "source": "/.well-known/:path*", "destination": "/api/wellknown?p=:path*" },
+    { "source": "/", "destination": "/api/home" }
+  ],
+  "headers": [{ "source": "/(.*)", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "selcon-board-mcp",
+  "private": true,
+  "description": "セルコン 見込みボードを Claude・ChatGPT から読む MCP サーバー（Google ログイン・読み取り専用）",
+  "engines": { "node": ">=20" }
+}
