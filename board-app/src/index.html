@@ -412,6 +412,16 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfhrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.pfhandform textarea{font:inherit;font-size:12.5px;line-height:1.55;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical}
 .pfhandform select{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .pfhandover summary{font-weight:700}
+.fccounts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}.fccnt{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 14px;min-width:88px}.fccnt b{display:block;font-size:24px;line-height:1.15;color:var(--accent)}.fccnt span{font-size:12px;color:var(--mute)}.fccnt.wait b{color:var(--info)}.fccnt.od b{color:var(--danger)}.fccnt.ok b{color:var(--ok)}
+.fcstrip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}.fcday{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 7px;min-height:110px;display:flex;flex-direction:column;gap:5px}.fcday.today{border-color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}.fcday.off{opacity:.55}
+.fcdh{display:flex;align-items:baseline;gap:6px}.fcdh b{font-size:18px}.fcdh span{font-size:12px;color:var(--mute)}
+.fcev{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:4px 6px;font:inherit;font-size:12px;line-height:1.35;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:3px solid var(--accent);background:var(--accent-bg);color:var(--ink)}.fcev.wait{border-left-color:var(--info);background:var(--info-bg)}.fcev.od{border-left-color:var(--danger);background:var(--danger-bg)}
+.fcnodue{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}.fcnodue .fcev{display:inline-block;width:auto;max-width:260px}
+.fcboard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-top:14px}.fccol h3{display:flex;align-items:center;gap:8px;margin:0 0 2px;font-size:16px}.fccol h3 i{width:12px;height:12px;border-radius:3px;background:var(--accent)}.fccol.wait h3 i{background:var(--info)}.fccol>p{margin:0 0 8px}
+.fccard{display:grid;grid-template-columns:36px minmax(0,1fr);gap:2px 8px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 12px 10px 6px;margin-bottom:8px;cursor:pointer}.fccard.fc-wait{border-left-color:var(--info)}.fccard:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.fcchk{width:36px;height:36px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer}.fcchk span{width:20px;height:20px;border:2px solid var(--mute);border-radius:5px}.fcchk:hover span{border-color:var(--ok);background:var(--ok-bg)}.fcchk.off{cursor:default;opacity:.25}.fcchk.off:hover span{border-color:var(--mute);background:none}
+.fcbody{min-width:0}.fct{font-weight:700;font-size:14.5px;line-height:1.4;padding-top:6px}.fcm{font-size:12.5px;color:var(--mute);margin-top:2px;overflow-wrap:anywhere}.fctags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+@media(max-width:760px){.fcstrip{grid-template-columns:none}.fcday{min-height:0}.fcday.empty{display:none}.fcboard{grid-template-columns:minmax(0,1fr)}}
 .pfnote.pfunused{--pfc:#9ca3af;filter:grayscale(1);opacity:.55;background:var(--muted-bg,#f3f4f6)}.pfnote.pfunused:hover,.pfnote.pfunused:focus-within{opacity:.9}
 .pflog.latest .pflt{font-weight:700}.pflog.latest .pflt a,.pflog.latest .chip{font-weight:400}.pflog.latest .pfld{color:var(--ink);font-weight:700}
 .pfsteps{display:flex;gap:4px}.pfstep{flex:1;min-width:0;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;gap:4px;align-items:stretch;font:inherit}
@@ -496,7 +506,7 @@ const PCOLORS = ["#1e5aa6","#1d7448","#b8332a","#8f5c00","#5546ad","#0f7b85","#a
 const S = {
   db:null, user:null, mcp:null, uid:null, me:null, roster:DEFAULT_ROSTER,
   tasks:[], allTasks:[], reminds:[], rmScope:"mine", projects:[], loaded:{tasks:false, projects:false}, loadErr:"", slow:false,
-  view:"tasks", scope:"mine", person:"", group:"status", layout:(function(){ try{ const v=window.localStorage.getItem("cs.layout"); return ["tabs","board","list","days","people"].includes(v)?v:"tabs"; }catch(e){ return "tabs"; } })(), colTab:"", q:"", showDone:false, project:"",
+  view:"tasks", scope:"mine", person:"", group:"status", layout:(function(){ try{ const v=window.localStorage.getItem("cs.layout"); return ["focus","tabs","board","list","days","people"].includes(v)?v:"tabs"; }catch(e){ return "tabs"; } })(), colTab:"", q:"", showDone:false, project:"",
   canWrite:null, readOnly:false,
   forms:{state:"idle", list:[], task:[], err:"", at:0},
   openId:null, unsubComments:null, comments:[], minutesCfg:{keywords:["CSMTG"]}, mail:{state:"idle", items:[], err:"", at:0}
@@ -815,7 +825,8 @@ function viewTasks(){
     '<label class="check"><input type="checkbox" id="showDone"'+(S.showDone?" checked":"")+'>古い完了・中止も表示</label>'+
   '</div>';
   if(!S.loaded.tasks && !S.loadErr){ h+='<div class="banner">タスクを読み込み中です…</div></div>'; return h; }
-  if(S.layout==="list") h+=sheetTable(list);
+  if(S.layout==="focus") h+=focusView();
+  else if(S.layout==="list") h+=sheetTable(list);
   else if(S.layout==="days") h+=daysView(list);
   else if(S.layout==="people") h+=peopleView(list);
   else if(S.layout==="tabs"){
@@ -830,7 +841,7 @@ function viewTasks(){
   return h;
 }
 /* ---- タスクの見え方（パターン） ---- */
-const LAYOUTS=[["tabs","タブ","状態ごとのタブにカード"],["board","ボード","列を横に並べたカンバン"],["list","表（納期順）","スプレッドシートのように納期順で縦に並べる"],["days","日付ごと","期限の日ごとにまとめる"],["people","担当者ごと","担当の人ごとにまとめる"]];
+const LAYOUTS=[["focus","まとめ","自分がやること／返事待ち＋1週間の日付"],["tabs","タブ","状態ごとのタブにカード"],["board","ボード","列を横に並べたカンバン"],["list","表（納期順）","スプレッドシートのように納期順で縦に並べる"],["days","日付ごと","期限の日ごとにまとめる"],["people","担当者ごと","担当の人ごとにまとめる"]];
 function setLayout(v){ S.layout=v; lsSet("cs.layout", v); render(); }
 function dueBucket(t){
   if(!isOpen(t)) return ["z","完了・中止"];
@@ -873,6 +884,66 @@ function sheetTable(list){
 function rowLine(t){
   const p=proj(t.projectId);
   return '<div class="prow'+(isOverdue(t)?' is-overdue':'')+'" role="button" tabindex="0" data-open="'+t.id+'"'+(S.readOnly?'':' draggable="true" data-drag="'+t.id+'"')+'>'+stSelect(t)+srcChip(t)+'<b class="pt">'+esc(t.title)+'</b>'+(p?'<span class="sub"><span class="pdot" style="background:'+esc(p.color||"#888")+'"></span>'+esc(p.name)+'</span>':'')+'<span class="sub">'+esc(isClaimOpen(t)?'誰か1人':names(t.assignees))+'</span></div>';
+}
+/* ============ まとめ（自分がやること／返事待ち＋日付帯） ============ */
+function fcSets(){
+  const who=S.person||S.me;
+  let base=S.tasks.filter(isOpen);
+  if(S.project) base=base.filter(t=>t.projectId===S.project);
+  if(S.src) base=base.filter(t=>srcKind(t)===S.src);
+  if(S.q){ const q=S.q.toLowerCase(); base=base.filter(t=>[t.title,t.memo,t.client,t.kind].some(v=>String(v||"").toLowerCase().includes(q))); }
+  const asg=t=>(t.assignees||[]).includes(who), onlyMe=t=>(t.assignees||[]).length===1&&t.assignees[0]===who;
+  const me=byDue(base.filter(t=>(asg(t)&&["todo","reopen","doing"].includes(t.status)) || (t.requester===who&&t.status==="review")));
+  const wait=byDue(base.filter(t=>!me.includes(t) && ((asg(t)&&["blocked","review"].includes(t.status)) || (t.requester===who&&!onlyMe(t)&&t.status!=="draft"))));
+  const doneWk=S.tasks.filter(t=>t.status==="done"&&daysSince(t.doneAt)<=7&&((t.assignees||[]).includes(who)||t.requester===who)).length;
+  return {who,me,wait,doneWk};
+}
+function fcWaitWho(t,who){
+  if((t.assignees||[]).includes(who)) return t.status==="review" ? nm(t.requester)+"さんの確認" : "返事待ち（止まっている）";
+  return names((t.assignees||[]).filter(k=>k!==who))+"さんの対応";
+}
+function fcMemo(t){ const m=String(t.memo||"").replace(/\s+/g," ").trim(); return m.length>70?m.slice(0,70)+"…":m; }
+function fcCard(t,kind,who){
+  const p=proj(t.projectId), d=dayDiff(t.due), hot=t.due&&d!==null&&d<=1;
+  const canDone=kind==="me" || (kind==="wait" && (t.assignees||[]).includes(who) && t.status==="blocked");
+  const chkLabel=(t.requester===who&&t.status==="review")?"確認OK（完了にする）":"完了にする";
+  const tags=(kind==="wait"?'<span class="chip info">待ち：'+esc(fcWaitWho(t,who))+'</span>':'')+(t.due?'<span class="chip'+(hot?' danger':' warn')+'">'+(d<0?'期限切れ '+esc(fmtDate(t.due)):d===0?'今日まで':d===1?'明日まで':esc(fmtDate(t.due))+'まで')+'</span>':'')+statusChip(t)+(t.priority==="high"?'<span class="chip danger">優先度：高</span>':'');
+  return '<article class="fccard fc-'+kind+'" data-open="'+esc(t.id)+'" tabindex="0">'
+    +(canDone&&!S.readOnly?'<button type="button" class="fcchk" data-act="fcDone" data-id="'+esc(t.id)+'" title="'+chkLabel+'" aria-label="'+esc(t.title)+'を'+chkLabel+'"><span></span></button>':'<span class="fcchk off" aria-hidden="true"><span></span></span>')
+    +'<div class="fcbody"><div class="fct">'+esc(t.title)+'</div>'
+    +((t.client||p)?'<div class="sub">'+esc([t.client,p&&p.name].filter(Boolean).join("｜"))+'</div>':'')
+    +(fcMemo(t)?'<div class="fcm">'+esc(fcMemo(t))+'</div>':'')
+    +'<div class="fctags">'+tags+'</div></div></article>';
+}
+function focusView(){
+  const {who,me,wait,doneWk}=fcSets();
+  const all=me.concat(wait), today=todayStr();
+  let h='<div class="fccounts"><div class="fccnt"><b>'+me.length+'</b><span>自分がやる</span></div><div class="fccnt wait"><b>'+wait.length+'</b><span>返事待ち</span></div><div class="fccnt od"><b>'+all.filter(isOverdue).length+'</b><span>期限切れ</span></div><div class="fccnt ok"><b>'+doneWk+'</b><span>この1週間の完了</span></div>'
+    +'<span class="spacer"></span><button type="button" class="btn small" data-act="fcCopy">テキストでコピー</button></div>';
+  h+='<div class="fcstrip">';
+  for(let i=0;i<8;i++){
+    const dt=new Date(); dt.setDate(dt.getDate()+i); const k=dt.getFullYear()+"-"+pad(dt.getMonth()+1)+"-"+pad(dt.getDate()), wd=dt.getDay();
+    const ev=all.filter(t=>t.due===k || (i===0 && t.due && t.due<today));
+    h+='<div class="fcday'+(i===0?' today':'')+(ev.length?'':' empty')+((wd===0||wd===6)&&!ev.length?' off':'')+'"><div class="fcdh"><b>'+(dt.getMonth()+1)+'/'+dt.getDate()+'</b><span>'+(i===0?'今日':i===1?'明日':WD[wd])+'</span></div>'
+      +ev.map(t=>'<button type="button" class="fcev '+(me.includes(t)?'me':'wait')+(t.due<today?' od':'')+'" data-open="'+esc(t.id)+'" title="'+esc(t.title)+'">'+(t.due<today?'⚠ ':'')+esc(t.title)+'</button>').join("")+'</div>';
+  }
+  h+='</div>';
+  const nodue=all.filter(t=>!t.due);
+  if(nodue.length) h+='<div class="fcnodue"><span class="sub">期限なし：</span>'+nodue.slice(0,12).map(t=>'<button type="button" class="fcev '+(me.includes(t)?'me':'wait')+'" data-open="'+esc(t.id)+'">'+esc(t.title)+'</button>').join("")+(nodue.length>12?'<span class="sub">ほか'+(nodue.length-12)+'件</span>':'')+'</div>';
+  h+='<div class="fcboard"><section class="fccol me"><h3><i></i>'+(who===S.me?'自分':esc(nm(who))+'さん')+'がやること <span class="sub">'+me.length+'</span></h3><p class="sub">今すぐ手を動かせるもの（担当のタスク・確認を頼まれているもの）</p>'+(me.length?me.map(t=>fcCard(t,"me",who)).join(""):'<div class="empty" style="padding:14px">ありません 🎉</div>')+'</section>'
+    +'<section class="fccol wait"><h3><i></i>返事待ち（届いたら自分の番） <span class="sub">'+wait.length+'</span></h3><p class="sub">だれの何を待っているか（人に頼んだもの・止まっているもの・確認に出したもの）</p>'+(wait.length?wait.map(t=>fcCard(t,"wait",who)).join(""):'<div class="empty" style="padding:14px">ありません</div>')+'</section></div>';
+  return h;
+}
+async function fcDone(id){
+  const t=S.tasks.find(x=>x.id===id); if(!t) return;
+  if(await updateTask(t,{status:"done",doneAt:nowIso()},(t.requester===S.me&&t.status==="review")?"確認して完了にした":"完了にした")) toast("完了にしました");
+}
+async function fcCopy(){
+  const {who,me,wait}=fcSets();
+  const dl=t=>t.due?"［"+fmtDate(t.due)+(isOverdue(t)?"・期限切れ":"")+"］":"";
+  const txt=["【タスクまとめ "+fmtDate(todayStr())+"時点】","","■ "+(who===S.me?"自分":nm(who)+"さん")+"がやること",...me.map(t=>"☐ "+t.title+(t.client?"（"+t.client+"）":"")+dl(t)),"","■ 返事待ち",...wait.map(t=>"☐ "+t.title+"："+fcWaitWho(t,who)+dl(t))].join("\n");
+  try{ await navigator.clipboard.writeText(txt); toast("コピーしました。Slackなどに貼れます"); }
+  catch(e){ const ta=document.createElement("textarea"); ta.value=txt; document.body.appendChild(ta); ta.select(); try{ document.execCommand("copy"); toast("コピーしました"); }catch(e2){ toast("コピーできませんでした"); } ta.remove(); }
 }
 function daysView(list){
   if(!list.length) return '<div class="banner">該当するタスクはありません。</div>';
@@ -2963,6 +3034,8 @@ document.addEventListener("click", async e=>{
     case "pfLinkSave": pfLinkSave(el.dataset.id); break;
     case "pfLinkDel": pfLinkDel(el.dataset.id, Number(el.dataset.i)); break;
     case "pfUnused": pfUnused(el.dataset.id); break;
+    case "fcDone": fcDone(el.dataset.id); break;
+    case "fcCopy": fcCopy(); break;
     case "pfHandOpen": S.pfHand=el.dataset.id; pfRender(); break;
     case "pfHandCancel": S.pfHand=null; pfRender(); break;
     case "pfHandCopy": pfHandCopy(el.dataset.id); break;
