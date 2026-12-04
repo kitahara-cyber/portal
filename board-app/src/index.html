@@ -174,6 +174,11 @@ td.nowrap{white-space:nowrap}
 .wr .g2{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .wr .g4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
 .wr .g5{display:grid;grid-template-columns:repeat(5,1fr);gap:12px}
+.wr .wre{outline:1px dashed rgba(59,130,246,.55);outline-offset:2px;border-radius:3px;cursor:text;min-width:1.2em;white-space:pre-wrap}
+.wr .wre:empty::before{content:"＋";color:#94a3b8;font-weight:normal}
+.wr .wre:focus{outline:2px solid #f59e0b}
+.wr .title .wre{outline-color:rgba(255,255,255,.7)}
+.wr.editing .wrslide{box-shadow:0 0 0 3px #f59e0b}
 .wr .sumbar{display:flex;background:#1d4ed8;color:#fff;border-radius:14px;padding:12px 10px;margin-bottom:14px}
 .wr .mini{list-style:none;padding:0;margin:0;font-size:11px;line-height:1.45}
 .wr .ap-list{margin:0;padding-left:1.2em}
@@ -476,7 +481,6 @@ const PCOLORS = ["#1e5aa6","#1d7448","#b8332a","#8f5c00","#5546ad","#0f7b85","#a
 
 /* ============ 状態 ============ */
 const S = {
-  wrs:{state:"idle", byDate:{}, at:0, err:""},
   db:null, user:null, mcp:null, uid:null, me:null, roster:DEFAULT_ROSTER,
   tasks:[], allTasks:[], reminds:[], rmScope:"mine", projects:[], loaded:{tasks:false, projects:false}, loadErr:"", slow:false,
   view:"tasks", scope:"mine", person:"", group:"status", layout:(function(){ try{ const v=window.localStorage.getItem("cs.layout"); return ["tabs","board","list","days","people"].includes(v)?v:"tabs"; }catch(e){ return "tabs"; } })(), colTab:"", q:"", showDone:false, project:"",
@@ -1733,7 +1737,7 @@ function wrArr(v){ return Array.isArray(v)?v:(v==null||v===''?[]:[v]); }
 function wrMa1(v){ if(v&&typeof v==='object') return '月次'+(v.monthly??'-')+'/ARR'+(v.arr??'-'); return v??'-'; }
 function wrMa2(v,st){ if(v&&typeof v==='object') return '<div style="'+st+'">月次:'+(v.monthly??'-')+'</div><div style="'+st+'">ARR:'+(v.arr??'-')+'</div>'; return '<div style="'+st+'">'+(v??'-')+'</div>'; }
 function wrTxt(v){ if(Array.isArray(v)) return v.length?'<ul class="ap-list">'+v.map(x=>'<li>'+x+'</li>').join('')+'</ul>':'記載なし'; return v==null?'記載なし':String(v).replace(/\n/g,'<br>'); }
-function wrNorm(s){ return String(s??'').replace(/[・･\s　]/g,''); }
+function wrNorm(s){ return String(s??'').replace(/<[^>]*>/g,'').replace(/[・･\s　]/g,''); }
 function wrSlides(d){
   return d.map(s=>{
     if(!s||typeof s!=='object') return '';
@@ -1754,7 +1758,7 @@ function wrSlides(d){
     if(s.type==='proposal-category-slide'){ const pc=wrArr(s.categories), fc=[{n:'アップセル・クロスセル',i:'📈',c:'#3b82f6'},{n:'請求復活',i:'↩️',c:'#10b981'},{n:'継続',i:'🔁',c:'#f59e0b'},{n:'その他',i:'…',c:'#8b5cf6'}], fixed=fc.map(f=>wrNorm(f.n));
       return '<div class="slide-container">'+head+'<div class="g4 body-fill">'+fc.map((f,i)=>{ let m=pc.find(x=>wrNorm(x?.name)===wrNorm(f.n)); if(!m&&pc[i]&&!fixed.includes(wrNorm(pc[i]?.name))) m=pc[i];
         return '<div class="crd" style="border-top:6px solid '+f.c+';display:flex;flex-direction:column"><h3 style="text-align:center;margin-bottom:15px"><div style="font-size:24px">'+f.i+'</div>'+f.n+'</h3><ul style="list-style:none;padding:0;display:flex;flex-direction:column;gap:8px">'+wrArr(m?.items).map(y=>'<li style="font-size:14px;font-weight:bold;background:#eff6ff;padding:10px;border-radius:8px;border:1px solid #cbd5e1">🏢 '+y+'</li>').join('')+'</ul></div>'; }).join('')+'</div></div>'; }
-    if(s.type==='pipeline-slide'){ const p=[{t:'継続確定',d:s.confirmed,c:'#10b981'},{t:'解約確定',d:s.churn,c:'#ef4444',sub:(s.churn?.pauseCount??'')!==''?'(休会: '+s.churn.pauseCount+')':''},{t:'提案中',d:s.proposing,c:'#3b82f6',hl:true},{t:'後ろ倒し',d:s.postponed,c:'#f59e0b',hl:true}], ov=s.overview??{}, mon=String(ov.month??'').replace(/月$/,'');
+    if(s.type==='pipeline-slide'){ const p=[{t:'継続確定',d:s.confirmed,c:'#10b981'},{t:'解約確定',d:s.churn,c:'#ef4444',sub:(s.churn?.pauseCount??'')!==''?'(休会: '+s.churn.pauseCount+')':''},{t:'提案中',d:s.proposing,c:'#3b82f6',hl:true},{t:'後ろ倒し',d:s.postponed,c:'#f59e0b',hl:true}], ov=s.overview??{}, mon=String(ov.month??'').replace(/月(<\/span>)?$/,'$1');
       return '<div class="slide-container">'+head+'<div style="background:#1d4ed8;color:#fff;padding:15px 25px;border-radius:14px;text-align:center;font-weight:bold;margin-bottom:15px;font-size:20px">'+(mon?mon+'月の':'')+'継続対象: '+(ov.targetCount??'0')+' ('+(ov.targetAmount??'-')+')</div><div class="g4 body-fill">'+
         p.map(x=>'<div class="crd" style="border-top:6px solid '+x.c+';padding:12px;display:flex;flex-direction:column"><h3 style="text-align:center;font-size:16px;margin-bottom:10px">'+x.t+'</h3><div style="text-align:center;font-size:32px;font-weight:900;color:'+x.c+';margin-bottom:5px">'+(x.d?.count??'0')+'</div>'+
           (x.hl?'<div style="display:flex;justify-content:space-around;font-size:12px;font-weight:bold;border-bottom:2px solid #cbd5e1;margin-bottom:15px;padding-bottom:10px"><span>高: <span style="color:'+x.c+';font-size:14px">'+(x.d?.high??'-')+'</span></span><span>低: <span style="color:#ef4444;font-size:14px">'+(x.d?.low??'-')+'</span></span></div>':'<div style="text-align:center;font-size:14px;font-weight:bold;border-bottom:2px solid #cbd5e1;margin-bottom:15px;padding-bottom:10px">'+(x.d?.amount??(x.sub||'-'))+'</div>')+
@@ -1813,49 +1817,59 @@ function wrProfitBlock(r){
   '</tbody></table></div><div class="hint">赤字額は「チームPL管理表」の '+esc(d.month)+' 試算（配賦前のチーム貢献利益）。上積みの金額は週報の「見込み」「ヨミ」「継続提案中」から読み取っています。金額の書かれていないヨミは0として数えています。詳しくは「CSの現在地」へ。</div></section>';
   return h;
 }
-/* 週次報告：タスク管理表「週次報告」シートで直せるようにする（シートの行が _board_db の報告より優先） */
-const WR_TAB = "週次報告", WR_GID = 1204120412;
-const WR_SHEET_URL = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/edit#gid="+WR_GID;
-async function loadWrSheet(refresh){
-  if(!S.mcp){ S.wrs={state:"error", byDate:{}, at:0, err:"Google Sheetsにつなげられません"}; return; }
-  S.wrs={...(S.wrs||{byDate:{}}), state:"loading"};
-  try{
-    const res=await S.mcp.callTool("Google Sheets","get_values",{spreadsheetId:SHEET_ID, range:"'"+WR_TAB+"'!A1:E6000"},{cache:{staleTime:60000,gcTime:600000,refresh:!!refresh}});
-    const v=valuesOf(res), by={};
-    v.slice(1).forEach(r=>{ const d=String(r[0]||"").trim().replace(/\//g,"-"), key=String(r[4]||"").trim(); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!/^slides\.\d+/.test(key)) return; (by[d]=by[d]||[]).push([key, r[3]==null?"":String(r[3])]); });
-    S.wrs={state:"ok", byDate:by, at:Date.now(), err:""};
-  }catch(e){ S.wrs={state:"error", byDate:(S.wrs&&S.wrs.byDate)||{}, at:Date.now(), err:String((e&&e.message)||e)}; }
-  if(S.view==="reports") render();
+/* スライドを直接編集：文字をクリックして書き換え → 保存で _board_db の reports/<日付> に書く */
+const WR_LISTS=['items','confirmedItems','yomiItems','desc'];
+function wrEditable(slides){
+  const wrap=(v,p)=>'<span class="wre" contenteditable="true" spellcheck="false" data-p="'+p+'">'+esc(v==null?'':String(v))+'</span>';
+  const walk=(v,p,key)=>{
+    if(typeof v==='string'||typeof v==='number') return wrap(v,p);
+    if(Array.isArray(v)){
+      const out=v.map((x,i)=>walk(x,p+'.'+i,null));
+      if(WR_LISTS.includes(key)&&v.every(x=>typeof x==='string')) out.push(wrap('',p+'.'+v.length));
+      else if(key==='items'&&v.every(x=>x&&typeof x==='object'&&!Array.isArray(x))) out.push({subtitle:wrap('',p+'.'+v.length+'.subtitle'), desc:wrap('',p+'.'+v.length+'.desc')});
+      return out;
+    }
+    if(v&&typeof v==='object') return Object.fromEntries(Object.entries(v).map(([k,x])=>[k, (k==='type'||k==='auto')?x:walk(x,p+'.'+k,k)]));
+    return v;
+  };
+  return slides.map((sl,i)=>walk(sl,String(i),null));
 }
 function wrSetPath(o, segs, val){
   const key=x=>/^\d+$/.test(x)?Number(x):x;
   let cur=o;
   for(let i=0;i<segs.length-1;i++){ const k=key(segs[i]); if(cur[k]==null||typeof cur[k]!=="object") cur[k]=/^\d+$/.test(segs[i+1])?[]:{}; cur=cur[k]; }
   const last=key(segs[segs.length-1]);
-  if(typeof cur[last]==="number" && typeof val==="string" && val.trim()!=="" && !isNaN(Number(val.replace(/,/g,"")))) val=Number(val.replace(/,/g,""));
+  if(typeof cur[last]==="number" && val.trim()!=="" && !isNaN(Number(val.replace(/,/g,"")))) val=Number(val.replace(/,/g,""));
   cur[last]=val;
 }
 function wrEmptyObj(x){ return x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length>0&&Object.values(x).every(y=>y===""||y==null||(Array.isArray(y)&&!y.length)); }
-function wrFromSheet(base, date, rows){
-  const r=JSON.parse(JSON.stringify(base||{date, slides:[]}));
-  r.id=r.id||date; r.date=date;
-  rows.forEach(([key,val])=>{ const list=/\[\]$/.test(key), k=key.replace(/\[\]$/,""); wrSetPath(r, k.split("."), list?String(val).split(/\r?\n/).map(x=>x.trim()).filter(Boolean):val); });
-  r.slides=(r.slides||[]).filter(x=>x&&typeof x==="object").map(sl=>{ ["items","tiers","categories"].forEach(f=>{ if(Array.isArray(sl[f])) sl[f]=sl[f].filter(x=>x!=null&&!wrEmptyObj(x)); }); return sl; });
-  r.fromSheet=true;
-  return r;
+function wrClean(v){
+  if(Array.isArray(v)){
+    if(v.every(x=>x==null||typeof x==="string")) return v.flatMap(x=>String(x??"").split(/\n/)).map(x=>x.trim()).filter(Boolean);
+    return v.filter(x=>x!=null).map(wrClean).filter(x=>!wrEmptyObj(x));
+  }
+  if(v&&typeof v==="object") return Object.fromEntries(Object.entries(v).map(([k,x])=>[k,wrClean(x)]));
+  return typeof v==="string"?v.replace(/ /g," ").trim():v;
 }
-function wrList(){
-  const m={}; (S.reports||[]).forEach(r=>{ m[r.date||r.id]=r; });
-  const by=(S.wrs&&S.wrs.byDate)||{};
-  Object.keys(by).forEach(d=>{ m[d]=wrFromSheet(m[d], d, by[d]); });
-  return Object.values(m).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+function wrStartEdit(){
+  const l=(S.reports||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const cur=l.find(r=>r.id===S.wrSel)||l[0]; if(!cur) return;
+  S.wrSel=cur.id; S.wrEd={id:cur.id, slides:JSON.parse(JSON.stringify(cur.slides||[]))}; render();
+}
+function wrEdInput(el){ if(!S.wrEd) return; wrSetPath(S.wrEd.slides, el.dataset.p.split("."), el.innerText.replace(/\n$/,"")); }
+async function wrEdSave(){
+  const ed=S.wrEd; if(!ed) return;
+  document.querySelectorAll(".wr .wre").forEach(el=>wrEdInput(el));
+  const cur=(S.reports||[]).find(r=>r.id===ed.id)||{};
+  const slides=wrClean(ed.slides);
+  const doc={...cur, slides, by:S.me, at:nowIso()}; delete doc.id;
+  try{ await S.db.doc("reports/"+ed.id).set(doc); }catch(e){ writeFail(e); return; }
+  S.wrEd=null; toast("スライドを保存しました"); render();
 }
 function viewReports(){
-  if(!S.wrs||S.wrs.state==="idle") setTimeout(()=>loadWrSheet(false),0);
-  const list=wrList();
-  let h=topBar("週次報告","週初MTGの報告を週ごとに残して、数字の推移とスライドを見られます。中身はタスク管理表の「週次報告」シートで直接直せます（シートの内容がボードに優先して表示されます）。", '<a class="btn" href="'+esc(WR_SHEET_URL)+'" target="_blank" rel="noopener">シートで直す ↗</a><button class="btn" type="button" data-act="wrReload">シートから読み直す</button>'+(S.readOnly?'':'<button class="btn primary" type="button" data-act="wrNew">＋ 今週の報告を登録</button>'));
+  const list=(S.reports||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  let h=topBar("週次報告","週初MTGの報告（CS報告ジェネレーターと同じデータ）を週ごとに残して、数字の推移とスライドを見られます。", S.readOnly?'':'<button class="btn primary" type="button" data-act="wrNew">＋ 今週の報告を登録</button>');
   h+='<div class="content">';
-  if(S.wrs&&S.wrs.state==="error") h+='<div class="banner err">「週次報告」シートを読めませんでした（'+esc(S.wrs.err)+'）。ボードに保存された内容で表示しています。</div>';
   if(!list.length){ return h+'<div class="banner">まだ報告がありません。「＋ 今週の報告を登録」から、AIが作ったスライドデータ（[ から始まるもの）を貼り付けてください。</div></div>'; }
   const cur=list.find(r=>r.id===S.wrSel)||list[0];
   h+=wrProfitBlock(list[0]);
@@ -1867,8 +1881,10 @@ function viewReports(){
       return '<tr><th>'+label+'</th>'+ms.map((m,i)=>'<td class="num'+(weeks[i].id===cur.id?' sel':'')+'">'+esc(raw&&m.raw[key]!=null?wrDisp(m.raw[key]):(['net','yomi','prop'].includes(key)?(m[key]?wrMan(m[key]):'—'):wrFmt(m[key])))+'</td>').join("")+'<td class="num '+(dd==null?'':dd>0?((key==='churn'||key==='decrease')?'bad':'good'):dd<0?((key==='churn'||key==='decrease')?'good':'bad'):'')+'">'+(dd==null?'—':(dd>0?'＋':'')+(['current','expected','decrease','net','yomi','prop'].includes(key)?wrMan(dd):wrFmt(dd)))+'</td></tr>'; }).join("")+
   '</tbody></table></div><div class="hint">数字はスライドデータの「総架電数・アポ獲得数・アポ率」「売上の目標・現状・見込み・差分」「継続のパイプライン」から読み取っています。週の日付を押すと、その週のスライドに切り替わります。</div></section>';
   // スライド
-  h+='<section class="cs-sec"><div class="bar"><h3 style="margin:0">'+esc(fmtDate(cur.date))+' の報告</h3><span class="sub">'+(cur.fromSheet?'シート「週次報告」の内容で表示中（<a href="'+esc(WR_SHEET_URL)+'" target="_blank" rel="noopener">シートを開く ↗</a>）':'登録：'+esc(nm(cur.by))+'（'+esc(fmtTime(cur.at))+'）')+'</span><span class="spacer"></span><select id="wrSelSel" aria-label="週">'+list.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===cur.id?' selected':'')+'>'+esc(fmtDate(r.date))+'</option>').join("")+'</select>'+(S.readOnly?'':'<button class="btn small" type="button" data-act="wrEdit">データを直す</button><button class="btn small danger" type="button" data-act="wrDel">削除</button>')+'</div>';
-  h+='<div class="wr">'+wrSlides(wrSafe(cur.slides||[]))+'</div></section>';
+  h+='<section class="cs-sec"><div class="bar"><h3 style="margin:0">'+esc(fmtDate(cur.date))+' の報告</h3><span class="sub">登録：'+esc(nm(cur.by))+'（'+esc(fmtTime(cur.at))+'）</span><span class="spacer"></span><select id="wrSelSel" aria-label="週">'+list.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===cur.id?' selected':'')+'>'+esc(fmtDate(r.date))+'</option>').join("")+'</select>'+(S.readOnly?'':(S.wrEd&&S.wrEd.id===cur.id?'<button class="btn small" type="button" data-act="wrEdCancel">やめる</button><button class="btn small primary" type="button" data-act="wrEdSave">保存する</button>':'<button class="btn small primary" type="button" data-act="wrEdStart">スライドを直接編集</button><button class="btn small" type="button" data-act="wrEdit">データを直す</button><button class="btn small danger" type="button" data-act="wrDel">削除</button>'))+'</div>';
+  const editing=!!(S.wrEd&&S.wrEd.id===cur.id);
+  if(editing) h+='<div class="banner">スライドの文字をクリックすると、その場で書き換えられます。点線の「＋」は空欄や行の追加用です（リストは1行に1項目、空にした行は保存時に消えます）。書き終えたら右上の「保存する」を押してください。</div>';
+  h+='<div class="wr'+(editing?' editing':'')+'">'+wrSlides(editing?wrEditable(S.wrEd.slides):wrSafe(cur.slides||[]))+'</div></section>';
   h+='</div>';
   setTimeout(wrFit,0); setTimeout(wrFit,250); setTimeout(wrFit,1000);
   return h;
@@ -1876,7 +1892,7 @@ function viewReports(){
 function wrFit(){ document.querySelectorAll(".wrslide").forEach(w=>{ const sc=(w.clientWidth||1000)/1280; const inner=w.firstElementChild; if(inner){ inner.style.transform="scale("+sc+")"; w.style.height=(Math.max(720,inner.offsetHeight)*sc)+"px"; } }); }
 window.addEventListener("resize", ()=>{ if(S.view==="reports") wrFit(); });
 function openWrForm(r){
-  S.wrForm={id:r?r.id:"", date:r?r.date:mondayOf(todayStr()), text:r?JSON.stringify(r.slides,null,1):"", err:"", sheet:!!(r&&r.fromSheet)};
+  S.wrForm={id:r?r.id:"", date:r?r.date:mondayOf(todayStr()), text:r?JSON.stringify(r.slides,null,1):"", err:""};
   renderWrForm();
 }
 function renderWrForm(){
@@ -1885,7 +1901,6 @@ function renderWrForm(){
     '<div class="field"><label for="wrDate">報告の日付（週初MTGの日）</label><input type="date" id="wrDate" value="'+esc(f.date)+'"></div>'+
     '<div class="field"><label for="wrText">スライドデータ（CS報告ジェネレーターに貼るのと同じもの）</label><textarea id="wrText" rows="14" placeholder=\'[{"type":"title-slide","title":"週初MTG"}, ...]\' style="font-family:monospace;font-size:12px">'+esc(f.text)+'</textarea></div>'+
     (f.err?'<div class="banner err">'+esc(f.err)+'</div>':'')+
-    (f.sheet?'<div class="banner">この週はタスク管理表の「週次報告」シートの内容が優先して表示されます。ここで直しても、シートに同じ項目があればシートの値が表示されるので、<a href="'+esc(WR_SHEET_URL)+'" target="_blank" rel="noopener">シート</a>で直してください。</div>':'')+
     '<div class="hint">AI（Gemini等）が作ったデータをそのまま貼れます。コード枠（```）や文章内の改行があっても読み込めます。同じ日付の報告があるときは上書きします。</div>'+
   '</div><footer><span class="spacer"></span><button class="btn" type="button" data-act="close">キャンセル</button><button class="btn primary" type="button" data-act="wrSave">保存する</button></footer></div></div>';
 }
@@ -1900,8 +1915,7 @@ async function wrSave(){
 }
 
 async function wrDelete(){
-  const list=wrList(); const cur=list.find(r=>r.id===S.wrSel)||list[0]; if(!cur) return;
-  if(cur.fromSheet){ toast("この週はシート「週次報告」から表示しています。消すときはシートの行（日付が "+cur.date+" の行）を消してください"); return; }
+  const list=S.reports||[]; const cur=list.find(r=>r.id===S.wrSel)||list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]; if(!cur) return;
   if(!(cur.by===S.me||isLead(S.me))){ toast("削除できるのは、登録した人か管理職です"); return; }
   const btn=document.querySelector('[data-act="wrDel"]');
   if(btn && btn.dataset.sure!=="1"){ btn.dataset.sure="1"; btn.textContent="もう一度押すと削除"; setTimeout(()=>{ if(btn.isConnected){ btn.dataset.sure=""; btn.textContent="削除"; } },4000); return; }
@@ -2725,7 +2739,7 @@ function clientsOfMember(m){ const n=normName(m.name); return S.clients.filter(c
 
 /* ============ イベント ============ */
 document.addEventListener("change", e=>{
-  if(e.target && e.target.id==="wrSelSel"){ S.wrSel=e.target.value; render(); return; }
+  if(e.target && e.target.id==="wrSelSel"){ S.wrSel=e.target.value; S.wrEd=null; render(); return; }
   if(e.target && e.target.id==="pfWhoSel"){ S.pfWho=e.target.value; S.pfEdit=null; S.pfAdd=false; render(); return; }
   if(e.target && e.target.id==="fClient" && F){ readForm(); const c=clientOf(F.client); if(c){ if(/^\d{4}$/.test(F.client.trim())) F.client=c.label; const k=matchMember(c.main); if(k && !F.assignees.length && F.kind!=="リスト作成") F.assignees=[k]; } drawForm(); return; }
   if(e.target && e.target.id==="calDate" && e.target.value){ const v=e.target.value; if(S.cal.mode==="day") S.cal.day=v; else S.cal.start=mondayOf(v); render(); }
@@ -2771,7 +2785,7 @@ document.addEventListener("click", async e=>{
   const t=S.openId?S.allTasks.find(x=>x.id===S.openId):null;
   if(el.dataset.layout){ setLayout(el.dataset.layout); return; }
   if(el.dataset.upp){ S.upP=+el.dataset.upp; render(); return; }
-  if(el.dataset.wrsel){ S.wrSel=el.dataset.wrsel; render(); return; }
+  if(el.dataset.wrsel){ S.wrSel=el.dataset.wrsel; S.wrEd=null; render(); return; }
   if(el.dataset.mic){ if(S.micFor===el.dataset.mic) micStop(); else micStart(el.dataset.mic); return; }
   if(el.dataset.ptoggle){ S.pclosed=S.pclosed||{}; S.pclosed[el.dataset.ptoggle]=!S.pclosed[el.dataset.ptoggle]; render(); return; }
   if(el.dataset.attdel!==undefined && t){ const i=+el.dataset.attdel, a=(t.attachments||[])[i]; if(!a) return; confirmBox("「"+(a.name||a.url)+"」を削除しますか？"+(a.central?"（ドライブのファイルもゴミ箱へ移動します）":""), "削除する", ()=>deleteAttachment(t,i)); return; }
@@ -2832,10 +2846,12 @@ document.addEventListener("click", async e=>{
     case "newProject": openProject(null); break;
     case "saveProject": saveProject(false); break;
     case "wrNew": openWrForm(null); break;
-    case "wrEdit": { const l=wrList(); openWrForm(l.find(r=>r.id===S.wrSel)||l[0]); break; }
-    case "wrReload": loadWrSheet(true); toast("シートから読み直しています…"); break;
+    case "wrEdit": { const l=(S.reports||[]).slice().sort((x,y)=>String(y.date).localeCompare(String(x.date))); openWrForm(l.find(r=>r.id===S.wrSel)||l[0]); break; }
     case "wrSave": wrSave(); break;
     case "wrDel": wrDelete(); break;
+    case "wrEdStart": wrStartEdit(); break;
+    case "wrEdSave": wrEdSave(); break;
+    case "wrEdCancel": S.wrEd=null; render(); break;
     case "rmDone": rmDone(el.dataset.id); break;
     case "pfEdit": S.pfEdit=el.dataset.id; pfRender(); break;
     case "pfCancel": S.pfEdit=null; pfRender(); break;
@@ -2900,6 +2916,7 @@ document.addEventListener("dragover", e=>{ const z=e.target.closest&&e.target.cl
 document.addEventListener("dragleave", e=>{ const z=e.target.closest&&e.target.closest("[data-drop]"); if(z) z.classList.remove("over"); });
 document.addEventListener("drop", e=>{ const z=e.target.closest&&e.target.closest("[data-drop]"); if(!z) return; e.preventDefault(); z.classList.remove("over"); if(!window.__GAS){ toast("この画面ではアップロードできません"); return; } const t=S.allTasks.find(x=>x.id===z.dataset.drop); if(t && e.dataTransfer && e.dataTransfer.files.length) attachFiles(t, e.dataTransfer.files); });
 document.addEventListener("input", e=>{
+  if(e.target.classList&&e.target.classList.contains("wre")){ wrEdInput(e.target); return; }
   if(e.target.id==="q"){ S.q=e.target.value; render(); }
   if(e.target.id==="cmText"){ showMentionSug(); }
   if(e.target.id==="krq"){ S.kr.q=e.target.value; render(); const q=$("#krq"); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); } }
