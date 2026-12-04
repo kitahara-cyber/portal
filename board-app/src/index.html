@@ -400,6 +400,14 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfnote.pfs0{--pfc:#94a3b8}.pfnote.pfs1{--pfc:#f59e0b}.pfnote.pfs2{--pfc:#3b82f6}.pfnote.pfs3{--pfc:#10b981}.pfnote.pfs4{--pfc:#16a34a}.pfnote.pfs5{--pfc:#15803d}
 .pfstage{font-size:11.5px;font-weight:700;color:#fff;background:var(--pfc);border-radius:999px;padding:2px 9px;white-space:nowrap}
 .pfnote .pfstep.done i{background:var(--pfc)}.pfnote .pfstep.cur i{background:color-mix(in srgb,var(--pfc) 35%,transparent);outline-color:var(--pfc)}
+.pflinks{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pflink{--lk:#64748b;display:inline-flex;align-items:center;max-width:100%;border:1px solid color-mix(in srgb,var(--lk) 45%,transparent);background:color-mix(in srgb,var(--lk) 10%,var(--surface));border-radius:999px;padding:1px 2px 1px 3px;font-size:12px}
+.pflink a{display:inline-flex;align-items:center;gap:5px;color:var(--ink);text-decoration:none;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:220px}.pflink a:hover{text-decoration:underline}
+.pflink b{background:var(--lk);color:#fff;border-radius:999px;padding:0 7px;font-size:11px;font-weight:700;flex:none}
+.pflink.k0{--lk:#f59e0b}.pflink.k1{--lk:#16a34a}.pflink.k2{--lk:#3b82f6}.pflink.k3{--lk:#64748b}
+.pflinkadd{border:1px dashed var(--line);background:none;border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mute);cursor:pointer}.pflinkadd:hover{color:var(--ink);border-color:var(--ink)}
+.pflinkform{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pflinkform .pflu{flex:2 1 180px;min-width:0}.pflinkform .pfln{flex:1 1 110px;min-width:0}
+.pflinkform input,.pflinkform select{font:inherit;font-size:13px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .pflog.latest .pflt{font-weight:700}.pflog.latest .pflt a,.pflog.latest .chip{font-weight:400}.pflog.latest .pfld{color:var(--ink);font-weight:700}
 .pfsteps{display:flex;gap:4px}.pfstep{flex:1;min-width:0;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;gap:4px;align-items:stretch;font:inherit}
 .pfstep i{display:block;height:8px;border-radius:4px;background:var(--muted-bg)}.pfstep.done i{background:var(--accent)}.pfstep.cur i{background:color-mix(in srgb,var(--accent) 35%,transparent);outline:2px solid var(--accent);outline-offset:-2px}
@@ -735,7 +743,7 @@ function columns(list){
 
 /* ============ 描画 ============ */
 function render(){
-  if(S.view==="portfolio" && !S.pfForce && (((S.pfEdit||S.pfAdd) && document.querySelector("#main .pfform")) || (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pfMemoIn") && document.activeElement.value))) return; // 状況の入力中は描き直さない
+  if(S.view==="portfolio" && !S.pfForce && (((S.pfEdit||S.pfAdd) && document.querySelector("#main .pfform")) || (S.pfLinkAdd && document.querySelector("#main .pflinkform")) || (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pfMemoIn") && document.activeElement.value))) return; // 状況の入力中は描き直さない
   const main=$("#main");
   const sx=main.querySelector(".board")?.scrollLeft||0;
   let html="";
@@ -2062,6 +2070,7 @@ function pfNote(it,wk,ctx){
   c+='<div class="pfsteps" role="list" aria-label="段階">'+steps.map((st,i)=>'<button type="button" role="listitem" class="pfstep'+(st.done?' done':'')+(i===cur?' cur':'')+'"'+(ctx.own?' data-act="pfStep" data-id="'+esc(it.id)+'" data-i="'+i+'"':' disabled')+' title="'+esc(st.name)+(st.done?'（済み）':'')+'"><i></i><span>'+esc(st.name)+'</span></button>').join("")+'</div>';
   c+='<div class="sub">'+(cur<0?'すべての段階が済みました 🎉':'いまの段階：<b>'+esc(steps[cur].name)+'</b>（'+(cur+1)+'/'+steps.length+'）')+(last?'・最後の動き '+esc(pfDay(last.at)):'')+(it.milestone?'・山場 '+esc(fmtDate(it.milestone)):'')+'</div>';
   if(sug && ctx.own) c+='<div class="pfsug">🤖 '+esc(pfDay(sug.at))+'の議事録より：「'+esc(sug.suggestStep)+'」まで進めますか？<span class="spacer"></span><button class="btn small primary" type="button" data-act="pfSugOk" data-id="'+esc(it.id)+'" data-step="'+esc(sug.suggestStep)+'" data-log="'+esc(sug.id)+'">進める</button><button class="btn small" type="button" data-act="pfSugNo" data-log="'+esc(sug.id)+'">まだ</button></div>';
+  c+=pfLinks(it,ctx,editing);
   if(editing) c+=pfForm(it);
   else if(it.detail) c+='<details class="pfdetail"'+(S.pfOpen&&S.pfOpen[it.id]?' open':'')+' data-pfdet="'+esc(it.id)+'"><summary>詳細</summary><div class="pfdtext">'+pfText(it.detail)+'</div></details>';
   if(ctx.own && !editing) c+='<div class="pfmemo"><input type="text" class="pfMemoIn" data-id="'+esc(it.id)+'" placeholder="進み具合を1行メモ（Enterで保存）" aria-label="'+esc(it.name)+'のメモ"><button class="btn small" type="button" data-act="pfMemo" data-id="'+esc(it.id)+'">保存</button></div>';
@@ -2114,6 +2123,34 @@ function pfForm(it){
    '<label>山場の日<input id="pfMs" type="date" value="'+esc(it.milestone||"")+'"></label>')+
    '<fieldset><legend>つなげるボードのプロジェクト</legend>'+S.projects.map(p=>'<label class="pfck"><input type="checkbox" class="pfPj" value="'+esc(p.id)+'"'+((it.projects||[]).includes(p.id)?' checked':'')+'> '+esc(p.name)+'</label>').join("")+'</fieldset>'+
    '<div class="pfact"><button class="btn primary small" type="button" data-act="pfSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfCancel">やめる</button><span class="spacer"></span><button class="btn small" type="button" data-act="pfRemove" data-id="'+esc(it.id)+'">このページから外す</button></div></div>';
+}
+const PF_LINK_KINDS=["たたき","完成","資料","その他"];
+function pfLinkName(l){ if(l.label) return l.label; try{ const u=new URL(l.url); return u.hostname.replace(/^www\./,"")+(u.pathname.length>1?"…":""); }catch(e){ return l.url; } }
+function pfLinks(it,ctx,editing){
+  const ls=it.links||[], adding=ctx.own && !editing && S.pfLinkAdd===it.id;
+  if(!ls.length && !ctx.own) return "";
+  const kc=k=>"k"+Math.max(0,PF_LINK_KINDS.indexOf(k));
+  let c='<div class="pflinks">'+ls.map((l,i)=>'<span class="pflink '+kc(l.kind)+'"><a href="'+esc(l.url)+'" target="_blank" rel="noopener" title="'+esc(l.url)+'"><b>'+esc(l.kind||"リンク")+'</b>'+esc(pfLinkName(l))+'</a>'+(ctx.own?'<button type="button" class="pfx" data-act="pfLinkDel" data-id="'+esc(it.id)+'" data-i="'+i+'" title="このリンクを外す" aria-label="このリンクを外す">×</button>':'')+'</span>').join("");
+  if(ctx.own && !adding) c+='<button type="button" class="pflinkadd" data-act="pfLinkOpen" data-id="'+esc(it.id)+'">🔗 リンクを貼る</button>';
+  c+='</div>';
+  if(adding){
+    const sid=esc(it.id);
+    c+='<div class="pflinkform" data-id="'+sid+'"><select class="pflk" aria-label="リンクの種類">'+PF_LINK_KINDS.map(k=>'<option>'+k+'</option>').join("")+'</select><input type="url" class="pflu" placeholder="https://…（URLを貼り付け）" aria-label="URL"><input type="text" class="pfln" placeholder="名前（なくてもOK）" aria-label="リンクの名前"><button class="btn small primary" type="button" data-act="pfLinkSave" data-id="'+sid+'">貼る</button><button class="btn small" type="button" data-act="pfLinkCancel">やめる</button></div>';
+  }
+  return c;
+}
+async function pfLinkSave(id){
+  const box=[...document.querySelectorAll(".pflinkform")].find(b=>b.dataset.id===id); if(!box) return;
+  const url=(box.querySelector(".pflu").value||"").trim(), label=(box.querySelector(".pfln").value||"").trim(), kind=box.querySelector(".pflk").value||"その他";
+  if(!/^https?:\/\/\S+$/.test(url)){ toast("https:// から始まるURLを貼ってください"); return; }
+  const pf=pfData(S.me); const f=pfFind(pf,id); if(!f) return;
+  (f.it.links=f.it.links||[]).push({kind, url, label, at:nowIso()}); f.it.updatedAt=nowIso();
+  try{ await pfStore(pf); S.pfLinkAdd=null; toast("リンクを貼りました"); pfRender(); }catch(e){ writeFail(e); }
+}
+async function pfLinkDel(id,i){
+  const pf=pfData(S.me); const f=pfFind(pf,id); if(!f || !(f.it.links||[])[i]) return;
+  f.it.links.splice(i,1); f.it.updatedAt=nowIso();
+  try{ await pfStore(pf); pfRender(); }catch(e){ writeFail(e); }
 }
 function pfText(t){ return esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g,"<br>"); }
 function pfAddForm(pf){
@@ -2859,6 +2896,10 @@ document.addEventListener("click", async e=>{
     case "pfStep": pfStep(el.dataset.id, Number(el.dataset.i)); break;
     case "pfMemo": pfMemoAdd(el.dataset.id); break;
     case "pfMemoDel": pfMemoDel(el.dataset.id, Number(el.dataset.i)); break;
+    case "pfLinkOpen": S.pfLinkAdd=el.dataset.id; S.pfForce=true; pfRender(); S.pfForce=false; setTimeout(()=>{ const b=[...document.querySelectorAll(".pflinkform")].find(x=>x.dataset.id===el.dataset.id); if(b) b.querySelector(".pflu").focus(); },0); break;
+    case "pfLinkCancel": S.pfLinkAdd=null; S.pfForce=true; pfRender(); S.pfForce=false; break;
+    case "pfLinkSave": pfLinkSave(el.dataset.id); break;
+    case "pfLinkDel": pfLinkDel(el.dataset.id, Number(el.dataset.i)); break;
     case "pfLogHide": pfDismiss(el.dataset.log); break;
     case "pfSugOk": pfSugOk(el.dataset.id, el.dataset.step, el.dataset.log); break;
     case "pfSugNo": pfDismiss("s:"+el.dataset.log); break;
@@ -2932,7 +2973,8 @@ document.addEventListener("change", e=>{
   if(id==="krSel"){ S.kr.sel=e.target.value; S.kr.q=""; render(); }
 });
 $("#menuBtn").addEventListener("click", ()=>$("#side").classList.toggle("open"));
-document.addEventListener("keydown", e=>{ const t=e.target; if(e.key==="Enter" && !e.isComposing && t && t.classList && t.classList.contains("pfMemoIn")){ e.preventDefault(); pfMemoAdd(t.dataset.id); } });
+document.addEventListener("keydown", e=>{ const t=e.target; if(e.key==="Enter" && !e.isComposing && t && t.classList && t.classList.contains("pfMemoIn")){ e.preventDefault(); pfMemoAdd(t.dataset.id); }
+  if(e.key==="Enter" && !e.isComposing && t && t.closest && t.closest(".pflinkform") && t.tagName==="INPUT"){ e.preventDefault(); pfLinkSave(t.closest(".pflinkform").dataset.id); } });
 boot();
 
 document.addEventListener("toggle", e=>{ const d=e.target; if(d && d.dataset && d.dataset.pfdet){ S.pfOpen=S.pfOpen||{}; S.pfOpen[d.dataset.pfdet]=d.open; } }, true);
