@@ -162,6 +162,7 @@ const PCOLORS = ["#1e5aa6","#1d7448","#b8332a","#8f5c00","#5546ad","#0f7b85","#a
 
 /* ============ 状態 ============ */
 const S = {
+  wrs:{state:"idle", byDate:{}, at:0, err:""},
   db:null, user:null, mcp:null, uid:null, me:null, roster:DEFAULT_ROSTER,
   tasks:[], allTasks:[], reminds:[], rmScope:"mine", projects:[], loaded:{tasks:false, projects:false}, loadErr:"", slow:false,
   view:"tasks", scope:"mine", person:"", group:"status", layout:(function(){ try{ const v=window.localStorage.getItem("cs.layout"); return ["tabs","board","list","days","people"].includes(v)?v:"tabs"; }catch(e){ return "tabs"; } })(), colTab:"", q:"", showDone:false, project:"",
@@ -1498,10 +1499,49 @@ function wrProfitBlock(r){
   '</tbody></table></div><div class="hint">赤字額は「チームPL管理表」の '+esc(d.month)+' 試算（配賦前のチーム貢献利益）。上積みの金額は週報の「見込み」「ヨミ」「継続提案中」から読み取っています。金額の書かれていないヨミは0として数えています。詳しくは「CSの現在地」へ。</div></section>';
   return h;
 }
+/* 週次報告：タスク管理表「週次報告」シートで直せるようにする（シートの行が _board_db の報告より優先） */
+const WR_TAB = "週次報告", WR_GID = 1204120412;
+const WR_SHEET_URL = "https://docs.google.com/spreadsheets/d/"+SHEET_ID+"/edit#gid="+WR_GID;
+async function loadWrSheet(refresh){
+  if(!S.mcp){ S.wrs={state:"error", byDate:{}, at:0, err:"Google Sheetsにつなげられません"}; return; }
+  S.wrs={...(S.wrs||{byDate:{}}), state:"loading"};
+  try{
+    const res=await S.mcp.callTool("Google Sheets","get_values",{spreadsheetId:SHEET_ID, range:"'"+WR_TAB+"'!A1:E6000"},{cache:{staleTime:60000,gcTime:600000,refresh:!!refresh}});
+    const v=valuesOf(res), by={};
+    v.slice(1).forEach(r=>{ const d=String(r[0]||"").trim().replace(/\//g,"-"), key=String(r[4]||"").trim(); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!/^slides\.\d+/.test(key)) return; (by[d]=by[d]||[]).push([key, r[3]==null?"":String(r[3])]); });
+    S.wrs={state:"ok", byDate:by, at:Date.now(), err:""};
+  }catch(e){ S.wrs={state:"error", byDate:(S.wrs&&S.wrs.byDate)||{}, at:Date.now(), err:String((e&&e.message)||e)}; }
+  if(S.view==="reports") render();
+}
+function wrSetPath(o, segs, val){
+  const key=x=>/^\d+$/.test(x)?Number(x):x;
+  let cur=o;
+  for(let i=0;i<segs.length-1;i++){ const k=key(segs[i]); if(cur[k]==null||typeof cur[k]!=="object") cur[k]=/^\d+$/.test(segs[i+1])?[]:{}; cur=cur[k]; }
+  const last=key(segs[segs.length-1]);
+  if(typeof cur[last]==="number" && typeof val==="string" && val.trim()!=="" && !isNaN(Number(val.replace(/,/g,"")))) val=Number(val.replace(/,/g,""));
+  cur[last]=val;
+}
+function wrEmptyObj(x){ return x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length>0&&Object.values(x).every(y=>y===""||y==null||(Array.isArray(y)&&!y.length)); }
+function wrFromSheet(base, date, rows){
+  const r=JSON.parse(JSON.stringify(base||{date, slides:[]}));
+  r.id=r.id||date; r.date=date;
+  rows.forEach(([key,val])=>{ const list=/\[\]$/.test(key), k=key.replace(/\[\]$/,""); wrSetPath(r, k.split("."), list?String(val).split(/\r?\n/).map(x=>x.trim()).filter(Boolean):val); });
+  r.slides=(r.slides||[]).filter(x=>x&&typeof x==="object").map(sl=>{ ["items","tiers","categories"].forEach(f=>{ if(Array.isArray(sl[f])) sl[f]=sl[f].filter(x=>x!=null&&!wrEmptyObj(x)); }); return sl; });
+  r.fromSheet=true;
+  return r;
+}
+function wrList(){
+  const m={}; (S.reports||[]).forEach(r=>{ m[r.date||r.id]=r; });
+  const by=(S.wrs&&S.wrs.byDate)||{};
+  Object.keys(by).forEach(d=>{ m[d]=wrFromSheet(m[d], d, by[d]); });
+  return Object.values(m).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
 function viewReports(){
-  const list=(S.reports||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  let h=topBar("週次報告","週初MTGの報告（CS報告ジェネレーターと同じデータ）を週ごとに残して、数字の推移とスライドを見られます。", S.readOnly?'':'<button class="btn primary" type="button" data-act="wrNew">＋ 今週の報告を登録</button>');
+  if(!S.wrs||S.wrs.state==="idle") setTimeout(()=>loadWrSheet(false),0);
+  const list=wrList();
+  let h=topBar("週次報告","週初MTGの報告を週ごとに残して、数字の推移とスライドを見られます。中身はタスク管理表の「週次報告」シートで直接直せます（シートの内容がボードに優先して表示されます）。", '<a class="btn" href="'+esc(WR_SHEET_URL)+'" target="_blank" rel="noopener">シートで直す ↗</a><button class="btn" type="button" data-act="wrReload">シートから読み直す</button>'+(S.readOnly?'':'<button class="btn primary" type="button" data-act="wrNew">＋ 今週の報告を登録</button>'));
   h+='<div class="content">';
+  if(S.wrs&&S.wrs.state==="error") h+='<div class="banner err">「週次報告」シートを読めませんでした（'+esc(S.wrs.err)+'）。ボードに保存された内容で表示しています。</div>';
   if(!list.length){ return h+'<div class="banner">まだ報告がありません。「＋ 今週の報告を登録」から、AIが作ったスライドデータ（[ から始まるもの）を貼り付けてください。</div></div>'; }
   const cur=list.find(r=>r.id===S.wrSel)||list[0];
   h+=wrProfitBlock(list[0]);
@@ -1513,7 +1553,7 @@ function viewReports(){
       return '<tr><th>'+label+'</th>'+ms.map((m,i)=>'<td class="num'+(weeks[i].id===cur.id?' sel':'')+'">'+esc(raw&&m.raw[key]!=null?wrDisp(m.raw[key]):(['net','yomi','prop'].includes(key)?(m[key]?wrMan(m[key]):'—'):wrFmt(m[key])))+'</td>').join("")+'<td class="num '+(dd==null?'':dd>0?((key==='churn'||key==='decrease')?'bad':'good'):dd<0?((key==='churn'||key==='decrease')?'good':'bad'):'')+'">'+(dd==null?'—':(dd>0?'＋':'')+(['current','expected','decrease','net','yomi','prop'].includes(key)?wrMan(dd):wrFmt(dd)))+'</td></tr>'; }).join("")+
   '</tbody></table></div><div class="hint">数字はスライドデータの「総架電数・アポ獲得数・アポ率」「売上の目標・現状・見込み・差分」「継続のパイプライン」から読み取っています。週の日付を押すと、その週のスライドに切り替わります。</div></section>';
   // スライド
-  h+='<section class="cs-sec"><div class="bar"><h3 style="margin:0">'+esc(fmtDate(cur.date))+' の報告</h3><span class="sub">登録：'+esc(nm(cur.by))+'（'+esc(fmtTime(cur.at))+'）</span><span class="spacer"></span><select id="wrSelSel" aria-label="週">'+list.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===cur.id?' selected':'')+'>'+esc(fmtDate(r.date))+'</option>').join("")+'</select>'+(S.readOnly?'':'<button class="btn small" type="button" data-act="wrEdit">データを直す</button><button class="btn small danger" type="button" data-act="wrDel">削除</button>')+'</div>';
+  h+='<section class="cs-sec"><div class="bar"><h3 style="margin:0">'+esc(fmtDate(cur.date))+' の報告</h3><span class="sub">'+(cur.fromSheet?'シート「週次報告」の内容で表示中（<a href="'+esc(WR_SHEET_URL)+'" target="_blank" rel="noopener">シートを開く ↗</a>）':'登録：'+esc(nm(cur.by))+'（'+esc(fmtTime(cur.at))+'）')+'</span><span class="spacer"></span><select id="wrSelSel" aria-label="週">'+list.map(r=>'<option value="'+esc(r.id)+'"'+(r.id===cur.id?' selected':'')+'>'+esc(fmtDate(r.date))+'</option>').join("")+'</select>'+(S.readOnly?'':'<button class="btn small" type="button" data-act="wrEdit">データを直す</button><button class="btn small danger" type="button" data-act="wrDel">削除</button>')+'</div>';
   h+='<div class="wr">'+wrSlides(wrSafe(cur.slides||[]))+'</div></section>';
   h+='</div>';
   setTimeout(wrFit,0); setTimeout(wrFit,250); setTimeout(wrFit,1000);
@@ -1522,7 +1562,7 @@ function viewReports(){
 function wrFit(){ document.querySelectorAll(".wrslide").forEach(w=>{ const sc=(w.clientWidth||1000)/1280; const inner=w.firstElementChild; if(inner){ inner.style.transform="scale("+sc+")"; w.style.height=(Math.max(720,inner.offsetHeight)*sc)+"px"; } }); }
 window.addEventListener("resize", ()=>{ if(S.view==="reports") wrFit(); });
 function openWrForm(r){
-  S.wrForm={id:r?r.id:"", date:r?r.date:mondayOf(todayStr()), text:r?JSON.stringify(r.slides,null,1):"", err:""};
+  S.wrForm={id:r?r.id:"", date:r?r.date:mondayOf(todayStr()), text:r?JSON.stringify(r.slides,null,1):"", err:"", sheet:!!(r&&r.fromSheet)};
   renderWrForm();
 }
 function renderWrForm(){
@@ -1531,6 +1571,7 @@ function renderWrForm(){
     '<div class="field"><label for="wrDate">報告の日付（週初MTGの日）</label><input type="date" id="wrDate" value="'+esc(f.date)+'"></div>'+
     '<div class="field"><label for="wrText">スライドデータ（CS報告ジェネレーターに貼るのと同じもの）</label><textarea id="wrText" rows="14" placeholder=\'[{"type":"title-slide","title":"週初MTG"}, ...]\' style="font-family:monospace;font-size:12px">'+esc(f.text)+'</textarea></div>'+
     (f.err?'<div class="banner err">'+esc(f.err)+'</div>':'')+
+    (f.sheet?'<div class="banner">この週はタスク管理表の「週次報告」シートの内容が優先して表示されます。ここで直しても、シートに同じ項目があればシートの値が表示されるので、<a href="'+esc(WR_SHEET_URL)+'" target="_blank" rel="noopener">シート</a>で直してください。</div>':'')+
     '<div class="hint">AI（Gemini等）が作ったデータをそのまま貼れます。コード枠（```）や文章内の改行があっても読み込めます。同じ日付の報告があるときは上書きします。</div>'+
   '</div><footer><span class="spacer"></span><button class="btn" type="button" data-act="close">キャンセル</button><button class="btn primary" type="button" data-act="wrSave">保存する</button></footer></div></div>';
 }
@@ -1545,7 +1586,8 @@ async function wrSave(){
 }
 
 async function wrDelete(){
-  const list=S.reports||[]; const cur=list.find(r=>r.id===S.wrSel)||list.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0]; if(!cur) return;
+  const list=wrList(); const cur=list.find(r=>r.id===S.wrSel)||list[0]; if(!cur) return;
+  if(cur.fromSheet){ toast("この週はシート「週次報告」から表示しています。消すときはシートの行（日付が "+cur.date+" の行）を消してください"); return; }
   if(!(cur.by===S.me||isLead(S.me))){ toast("削除できるのは、登録した人か管理職です"); return; }
   const btn=document.querySelector('[data-act="wrDel"]');
   if(btn && btn.dataset.sure!=="1"){ btn.dataset.sure="1"; btn.textContent="もう一度押すと削除"; setTimeout(()=>{ if(btn.isConnected){ btn.dataset.sure=""; btn.textContent="削除"; } },4000); return; }
@@ -2475,7 +2517,8 @@ document.addEventListener("click", async e=>{
     case "newProject": openProject(null); break;
     case "saveProject": saveProject(false); break;
     case "wrNew": openWrForm(null); break;
-    case "wrEdit": { const l=(S.reports||[]).slice().sort((x,y)=>String(y.date).localeCompare(String(x.date))); openWrForm(l.find(r=>r.id===S.wrSel)||l[0]); break; }
+    case "wrEdit": { const l=wrList(); openWrForm(l.find(r=>r.id===S.wrSel)||l[0]); break; }
+    case "wrReload": loadWrSheet(true); toast("シートから読み直しています…"); break;
     case "wrSave": wrSave(); break;
     case "wrDel": wrDelete(); break;
     case "rmDone": rmDone(el.dataset.id); break;
