@@ -11,7 +11,7 @@
 ## 2. 手順
 
 1. `_board_db` の A:B を読み、`config/portfolio` のプロジェクト一覧と、A列が `pflog/kitahara/` で始まる行（処理済みの印・書いたメモ）を控える。
-2. Google ドライブの `search_files` で、`mimeType = 'application/vnd.google-apps.document'` かつ `trashed = false` かつタイトルに「Gemini によるメモ」を含み、直近3日以内に更新された議事録を探す（「Notes by Gemini」も同じく）。
+2. Google ドライブの `search_files` で、`mimeType = 'application/vnd.google-apps.document'` かつ `trashed = false` かつタイトルに「Gemini によるメモ」を含み、直近3日以内に更新された議事録を探す（「Notes by Gemini」も同じく）。A列に `pflog/kitahara/m-` で始まる行がまだ1つも無いとき（初回）だけ、直近14日分を探す。
 3. A列に `pflog/kitahara/m-<ファイルID>` がある議事録は処理済みなので飛ばす。
 4. 残りを `read_file_content` で読み、プロジェクトごとに、その会議で **決まったこと・進んだこと・次にやること** を探す。
    - どのプロジェクトの話かは、名前・別名・詳細の中身で判断する。例：「つながる会」、「寄り添い／よりそい（アンケート・サイト）」、「リストツール／企業リスト出力」、「CSタスクボード／タスクボード」、「セルコン全体タスクボード」、「議事録AI」。
