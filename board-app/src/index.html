@@ -412,12 +412,12 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfhrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.pfhandform textarea{font:inherit;font-size:12.5px;line-height:1.55;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical}
 .pfhandform select{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .pfhandover summary{font-weight:700}
-.fccounts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}.fccnt{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 14px;min-width:88px}.fccnt b{display:block;font-size:24px;line-height:1.15;color:var(--accent)}.fccnt span{font-size:12px;color:var(--mute)}.fccnt.wait b{color:var(--info)}.fccnt.od b{color:var(--danger)}.fccnt.ok b{color:var(--ok)}
+.fccounts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}.fccnt{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 14px;min-width:88px}.fccnt b{display:block;font-size:24px;line-height:1.15;color:var(--accent)}.fccnt span{font-size:12px;color:var(--mute)}.fccnt.fcn-wait b{color:var(--info)}.fccnt.fcn-od b{color:var(--danger)}.fccnt.fcn-ok b{color:var(--ok)}
 .fcstrip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}.fcday{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 7px;min-height:110px;display:flex;flex-direction:column;gap:5px}.fcday.today{border-color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}.fcday.off{opacity:.55}
 .fcdh{display:flex;align-items:baseline;gap:6px}.fcdh b{font-size:18px}.fcdh span{font-size:12px;color:var(--mute)}
-.fcev{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:4px 6px;font:inherit;font-size:12px;line-height:1.35;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:3px solid var(--accent);background:var(--accent-bg);color:var(--ink)}.fcev.wait{border-left-color:var(--info);background:var(--info-bg)}.fcev.od{border-left-color:var(--danger);background:var(--danger-bg)}
+.fcev{display:block;width:100%;text-align:left;border:0;border-radius:6px;padding:4px 6px;font:inherit;font-size:12px;line-height:1.35;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:3px solid var(--accent);background:var(--accent-bg);color:var(--ink)}.fcev.fe-wait{border-left-color:var(--info);background:var(--info-bg)}.fcev.od{border-left-color:var(--danger);background:var(--danger-bg)}
 .fcnodue{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}.fcnodue .fcev{display:inline-block;width:auto;max-width:260px}
-.fcboard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-top:14px}.fccol h3{display:flex;align-items:center;gap:8px;margin:0 0 2px;font-size:16px}.fccol h3 i{width:12px;height:12px;border-radius:3px;background:var(--accent)}.fccol.wait h3 i{background:var(--info)}.fccol>p{margin:0 0 8px}
+.fcboard{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start;margin-top:14px}.fccol h3{display:flex;align-items:center;gap:8px;margin:0 0 2px;font-size:16px}.fccol h3 i{width:12px;height:12px;border-radius:3px;background:var(--accent)}.fccol-wait h3 i{background:var(--info)}.fccol>p{margin:0 0 8px}
 .fccard{display:grid;grid-template-columns:36px minmax(0,1fr);gap:2px 8px;background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:10px 12px 10px 6px;margin-bottom:8px;cursor:pointer}.fccard.fc-wait{border-left-color:var(--info)}.fccard:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .fcchk{width:36px;height:36px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer}.fcchk span{width:20px;height:20px;border:2px solid var(--mute);border-radius:5px}.fcchk:hover span{border-color:var(--ok);background:var(--ok-bg)}.fcchk.off{cursor:default;opacity:.25}.fcchk.off:hover span{border-color:var(--mute);background:none}
 .fcbody{min-width:0}.fct{font-weight:700;font-size:14.5px;line-height:1.4;padding-top:6px}.fcm{font-size:12.5px;color:var(--mute);margin-top:2px;overflow-wrap:anywhere}.fctags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
@@ -918,20 +918,20 @@ function fcCard(t,kind,who){
 function focusView(){
   const {who,me,wait,doneWk}=fcSets();
   const all=me.concat(wait), today=todayStr();
-  let h='<div class="fccounts"><div class="fccnt"><b>'+me.length+'</b><span>自分がやる</span></div><div class="fccnt wait"><b>'+wait.length+'</b><span>返事待ち</span></div><div class="fccnt od"><b>'+all.filter(isOverdue).length+'</b><span>期限切れ</span></div><div class="fccnt ok"><b>'+doneWk+'</b><span>この1週間の完了</span></div>'
+  let h='<div class="fccounts"><div class="fccnt"><b>'+me.length+'</b><span>自分がやる</span></div><div class="fccnt fcn-wait"><b>'+wait.length+'</b><span>返事待ち</span></div><div class="fccnt fcn-od"><b>'+all.filter(isOverdue).length+'</b><span>期限切れ</span></div><div class="fccnt fcn-ok"><b>'+doneWk+'</b><span>この1週間の完了</span></div>'
     +'<span class="spacer"></span><button type="button" class="btn small" data-act="fcCopy">テキストでコピー</button></div>';
   h+='<div class="fcstrip">';
   for(let i=0;i<8;i++){
     const dt=new Date(); dt.setDate(dt.getDate()+i); const k=dt.getFullYear()+"-"+pad(dt.getMonth()+1)+"-"+pad(dt.getDate()), wd=dt.getDay();
     const ev=all.filter(t=>t.due===k || (i===0 && t.due && t.due<today));
     h+='<div class="fcday'+(i===0?' today':'')+(ev.length?'':' empty')+((wd===0||wd===6)&&!ev.length?' off':'')+'"><div class="fcdh"><b>'+(dt.getMonth()+1)+'/'+dt.getDate()+'</b><span>'+(i===0?'今日':i===1?'明日':WD[wd])+'</span></div>'
-      +ev.map(t=>'<button type="button" class="fcev '+(me.includes(t)?'me':'wait')+(t.due<today?' od':'')+'" data-open="'+esc(t.id)+'" title="'+esc(t.title)+'">'+(t.due<today?'⚠ ':'')+esc(t.title)+'</button>').join("")+'</div>';
+      +ev.map(t=>'<button type="button" class="fcev '+(me.includes(t)?'fe-me':'fe-wait')+(t.due<today?' od':'')+'" data-open="'+esc(t.id)+'" title="'+esc(t.title)+'">'+(t.due<today?'⚠ ':'')+esc(t.title)+'</button>').join("")+'</div>';
   }
   h+='</div>';
   const nodue=all.filter(t=>!t.due);
-  if(nodue.length) h+='<div class="fcnodue"><span class="sub">期限なし：</span>'+nodue.slice(0,12).map(t=>'<button type="button" class="fcev '+(me.includes(t)?'me':'wait')+'" data-open="'+esc(t.id)+'">'+esc(t.title)+'</button>').join("")+(nodue.length>12?'<span class="sub">ほか'+(nodue.length-12)+'件</span>':'')+'</div>';
-  h+='<div class="fcboard"><section class="fccol me"><h3><i></i>'+(who===S.me?'自分':esc(nm(who))+'さん')+'がやること <span class="sub">'+me.length+'</span></h3><p class="sub">今すぐ手を動かせるもの（担当のタスク・確認を頼まれているもの）</p>'+(me.length?me.map(t=>fcCard(t,"me",who)).join(""):'<div class="empty" style="padding:14px">ありません 🎉</div>')+'</section>'
-    +'<section class="fccol wait"><h3><i></i>返事待ち（届いたら自分の番） <span class="sub">'+wait.length+'</span></h3><p class="sub">だれの何を待っているか（人に頼んだもの・止まっているもの・確認に出したもの）</p>'+(wait.length?wait.map(t=>fcCard(t,"wait",who)).join(""):'<div class="empty" style="padding:14px">ありません</div>')+'</section></div>';
+  if(nodue.length) h+='<div class="fcnodue"><span class="sub">期限なし：</span>'+nodue.slice(0,12).map(t=>'<button type="button" class="fcev '+(me.includes(t)?'fe-me':'fe-wait')+'" data-open="'+esc(t.id)+'">'+esc(t.title)+'</button>').join("")+(nodue.length>12?'<span class="sub">ほか'+(nodue.length-12)+'件</span>':'')+'</div>';
+  h+='<div class="fcboard"><section class="fccol fccol-me"><h3><i></i>'+(who===S.me?'自分':esc(nm(who))+'さん')+'がやること <span class="sub">'+me.length+'</span></h3><p class="sub">今すぐ手を動かせるもの（担当のタスク・確認を頼まれているもの）</p>'+(me.length?me.map(t=>fcCard(t,"me",who)).join(""):'<div class="empty" style="padding:14px">ありません 🎉</div>')+'</section>'
+    +'<section class="fccol fccol-wait"><h3><i></i>返事待ち（届いたら自分の番） <span class="sub">'+wait.length+'</span></h3><p class="sub">だれの何を待っているか（人に頼んだもの・止まっているもの・確認に出したもの）</p>'+(wait.length?wait.map(t=>fcCard(t,"wait",who)).join(""):'<div class="empty" style="padding:14px">ありません</div>')+'</section></div>';
   return h;
 }
 async function fcDone(id){
