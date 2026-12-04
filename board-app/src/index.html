@@ -404,6 +404,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pflink{--lk:#64748b;display:inline-flex;align-items:center;max-width:100%;border:1px solid color-mix(in srgb,var(--lk) 45%,transparent);background:color-mix(in srgb,var(--lk) 10%,var(--surface));border-radius:999px;padding:1px 2px 1px 3px;font-size:12px}
 .pflink a{display:inline-flex;align-items:center;gap:5px;color:var(--ink);text-decoration:none;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:220px}.pflink a:hover{text-decoration:underline}
 .pflink b{background:var(--lk);color:#fff;border-radius:999px;padding:0 7px;font-size:11px;font-weight:700;flex:none}
+.pflink.k4{--lk:#dc2626}.pflinkadd.busy{cursor:default;border-style:solid}label.pflinkadd{display:inline-block}
 .pflink.k0{--lk:#f59e0b}.pflink.k1{--lk:#16a34a}.pflink.k2{--lk:#3b82f6}.pflink.k3{--lk:#64748b}
 .pflinkadd{border:1px dashed var(--line);background:none;border-radius:999px;padding:2px 10px;font-size:12px;color:var(--mute);cursor:pointer}.pflinkadd:hover{color:var(--ink);border-color:var(--ink)}
 .pflinkform{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pflinkform .pflu{flex:2 1 180px;min-width:0}.pflinkform .pfln{flex:1 1 110px;min-width:0}
@@ -2262,9 +2263,9 @@ function pfLinkName(l){ if(l.label) return l.label; try{ const u=new URL(l.url);
 function pfLinks(it,ctx,editing){
   const ls=it.links||[], adding=ctx.own && !editing && S.pfLinkAdd===it.id;
   if(!ls.length && !ctx.own) return "";
-  const kc=k=>"k"+Math.max(0,PF_LINK_KINDS.indexOf(k));
+  const kc=k=>k==="PDF"?"k4":"k"+Math.max(0,PF_LINK_KINDS.indexOf(k));
   let c='<div class="pflinks">'+ls.map((l,i)=>'<span class="pflink '+kc(l.kind)+'"><a href="'+esc(l.url)+'" target="_blank" rel="noopener" title="'+esc(l.url)+'"><b>'+esc(l.kind||"リンク")+'</b>'+esc(pfLinkName(l))+'</a>'+(ctx.own?'<button type="button" class="pfx" data-act="pfLinkDel" data-id="'+esc(it.id)+'" data-i="'+i+'" title="このリンクを外す" aria-label="このリンクを外す">×</button>':'')+'</span>').join("");
-  if(ctx.own && !adding) c+='<button type="button" class="pflinkadd" data-act="pfLinkOpen" data-id="'+esc(it.id)+'">🔗 リンクを貼る</button>';
+  if(ctx.own && !adding) c+='<button type="button" class="pflinkadd" data-act="pfLinkOpen" data-id="'+esc(it.id)+'">🔗 リンクを貼る</button>'+(S.pfUpBusy===it.id?'<span class="pflinkadd busy">📎 アップロード中…'+esc(S.pfUpProg||"")+'</span>':'<label class="pflinkadd" tabindex="0">📎 PDFを貼る<input type="file" class="pfpdf" data-id="'+esc(it.id)+'" accept=".pdf,application/pdf" multiple hidden></label>');
   c+='</div>';
   if(adding){
     const sid=esc(it.id);
@@ -2281,9 +2282,30 @@ async function pfLinkSave(id){
   try{ await pfStore(pf); S.pfLinkAdd=null; toast("リンクを貼りました"); pfRender(); }catch(e){ writeFail(e); }
 }
 async function pfLinkDel(id,i){
-  const pf=pfData(S.me); const f=pfFind(pf,id); if(!f || !(f.it.links||[])[i]) return;
+  const pf=pfData(S.me); const f=pfFind(pf,id); const l=f&&(f.it.links||[])[i]; if(!l) return;
   f.it.links.splice(i,1); f.it.updatedAt=nowIso();
-  try{ await pfStore(pf); pfRender(); }catch(e){ writeFail(e); }
+  try{ await pfStore(pf); pfRender(); }catch(e){ writeFail(e); return; }
+  if(l.central && l.fileId){ try{ await uploadPost({op:"trash", fileId:l.fileId}); toast("外しました（ドライブのPDFもゴミ箱へ移動しました）"); }catch(e){ toast("外しました（ドライブのPDFは消せませんでした）"); } }
+}
+async function pfUploadPdf(id, files){
+  files=[...(files||[])].filter(f=>f && (f.type==="application/pdf" || /\.pdf$/i.test(f.name||"")));
+  if(!files.length){ toast("PDFを選んでください"); return; }
+  const big=files.filter(f=>f.size>ATT_MAX); if(big.length){ toast("30MBを超えるPDFは貼れません："+big.map(f=>f.name).join("、"),7000); files=files.filter(f=>f.size<=ATT_MAX); if(!files.length) return; }
+  S.pfUpBusy=id; const added=[];
+  for(let i=0;i<files.length;i++){
+    const f=files[i]; S.pfUpProg=files.length>1?"（"+(i+1)+"/"+files.length+"）":""; S.pfForce=true; pfRender(); S.pfForce=false;
+    try{
+      const b64=await readB64(f);
+      const r=await uploadPost({op:"upload", taskId:"pf-"+id, name:f.name||"資料.pdf", mime:"application/pdf", b64});
+      added.push({kind:"PDF", url:r.url, label:(r.name||f.name||"資料.pdf").replace(/\.pdf$/i,""), fileId:r.id, central:true, size:r.size||f.size, at:nowIso()});
+    }catch(e){ toast("アップロードできませんでした："+f.name+"（"+(e&&e.message||e)+"）",9000); if(/受付票/.test(String(e&&e.message))) S.attTicket=null; }
+  }
+  S.pfUpBusy=null; S.pfUpProg="";
+  if(added.length){
+    const pf=pfData(S.me); const fd=pfFind(pf,id);
+    if(fd){ (fd.it.links=fd.it.links||[]).push(...added); fd.it.updatedAt=nowIso(); try{ await pfStore(pf); toast(added.length+"件のPDFを貼りました"); }catch(e){ writeFail(e); } }
+  }
+  S.pfForce=true; pfRender(); S.pfForce=false;
 }
 function pfText(t){ return esc(t).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>').replace(/\n/g,"<br>"); }
 function pfAddForm(pf){
@@ -3078,6 +3100,7 @@ document.addEventListener("click", e=>{ if(e.target.closest && e.target.closest(
 document.addEventListener("change", e=>{
   const ss=e.target.closest&&e.target.closest("[data-stsel]");
   if(ss){ const t=S.allTasks.find(x=>x.id===ss.dataset.stsel); if(t && ss.value!==t.status && QUICK_ST.some(q=>q[0]===ss.value)) setStatus(t, ss.value).then(()=>toast("「"+(STATUS[ss.value]||{}).label+"」にしました")); return; }
+  if(e.target && e.target.classList && e.target.classList.contains("pfpdf")){ pfUploadPdf(e.target.dataset.id, e.target.files); return; }
   if(e.target && e.target.id==="attFile"){ const t=S.openId&&S.allTasks.find(x=>x.id===S.openId); if(t) attachFiles(t, e.target.files); }
 });
 document.addEventListener("paste", e=>{
@@ -3088,7 +3111,7 @@ document.addEventListener("paste", e=>{
   e.preventDefault();
   const t=S.allTasks.find(x=>x.id===S.openId); if(t) attachFiles(t, files);
 });
-document.addEventListener("keydown", e=>{ if((e.key==="Enter"||e.key===" ") && e.target.classList && e.target.classList.contains("dropzone")){ e.preventDefault(); const i=$("#attFile"); if(i) i.click(); } });
+document.addEventListener("keydown", e=>{ if((e.key==="Enter"||e.key===" ") && e.target.classList && e.target.classList.contains("pflinkadd") && e.target.tagName==="LABEL"){ e.preventDefault(); const i=e.target.querySelector("input"); if(i) i.click(); return; } if((e.key==="Enter"||e.key===" ") && e.target.classList && e.target.classList.contains("dropzone")){ e.preventDefault(); const i=$("#attFile"); if(i) i.click(); } });
 document.addEventListener("dragstart", e=>{ const c=e.target.closest&&e.target.closest("[data-drag]"); if(!c) return; S.dragId=c.dataset.drag; try{ e.dataTransfer.setData("text/x-task", c.dataset.drag); e.dataTransfer.effectAllowed="move"; }catch(_){} c.classList.add("dragging"); document.body.classList.add("is-dragging"); });
 document.addEventListener("dragend", e=>{ S.dragId=null; document.querySelectorAll(".dragging,.dropover").forEach(x=>x.classList.remove("dragging","dropover")); document.body.classList.remove("is-dragging"); });
 document.addEventListener("dragover", e=>{ if(!S.dragId) return; const c=e.target.closest&&e.target.closest("[data-dropcol]"); if(!c) return; e.preventDefault(); e.dataTransfer.dropEffect="move"; if(!c.classList.contains("dropover")){ document.querySelectorAll(".dropover").forEach(x=>x.classList.remove("dropover")); c.classList.add("dropover"); } }, true);
