@@ -423,6 +423,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .fcchk{width:36px;height:36px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer}.fcchk span{width:20px;height:20px;border:2px solid var(--mute);border-radius:5px}.fcchk:hover span{border-color:var(--ok);background:var(--ok-bg)}.fcchk.off{cursor:default;opacity:.25}.fcchk.off:hover span{border-color:var(--mute);background:none}
 .fcbody{min-width:0}.fct{font-weight:700;font-size:14.5px;line-height:1.4;padding-top:6px}.fcm{font-size:12.5px;color:var(--mute);margin-top:2px;overflow-wrap:anywhere}.fctags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
 @media(max-width:760px){.fcstrip{grid-template-columns:none}.fcday{min-height:0}.fcday.empty{display:none}.fcboard{grid-template-columns:minmax(0,1fr)}}
+.pfnote.pfhanded{--pfc:#8b5cf6;border-top-style:dashed;background:color-mix(in srgb,#8b5cf6 9%,var(--surface))}
 .pfnote.pfunused{--pfc:#9ca3af;filter:grayscale(1);opacity:.55;background:var(--muted-bg,#f3f4f6)}.pfnote.pfunused:hover,.pfnote.pfunused:focus-within{opacity:.9}
 .pflog.latest .pflt{font-weight:700}.pflog.latest .pflt a,.pflog.latest .chip{font-weight:400}.pflog.latest .pfld{color:var(--ink);font-weight:700}
 .pfsteps{display:flex;gap:4px}.pfstep{flex:1;min-width:0;border:0;background:none;padding:0;cursor:pointer;display:flex;flex-direction:column;gap:4px;align-items:stretch;font:inherit}
@@ -2143,7 +2144,7 @@ function pfNote(it,wk,ctx){
   const all=pfTasksOf(it,ctx.idx).filter(t=>!isRemind(t)), open=all.filter(t=>isOpen(t)||t.status==="draft"), od=open.filter(isOverdue);
   const last=memos[0], lastDay=last?pfDay(last.at):"";
   const stg=cur<0?5:(steps.length>1?Math.round(cur/(steps.length-1)*4):0);
-  let c='<article class="pfcard pfnote pfs'+stg+(it.unused?' pfunused':'')+'"'+(ctx.own&&!editing?' draggable="true" data-drag="pf:'+esc(it.id)+'"':'')+'><header><h3>'+esc(it.name)+'</h3><span class="spacer"></span><span class="pfstage">'+(it.unused?'今使ってない':(cur<0?'完了':esc(steps[cur].name)+'中'))+'</span><span class="pfpct">'+pct+'%</span></header>';
+  let c='<article class="pfcard pfnote pfs'+stg+(it.unused?' pfunused':'')+(it.handedTo?' pfhanded':'')+'"'+(ctx.own&&!editing?' draggable="true" data-drag="pf:'+esc(it.id)+'"':'')+'><header><h3>'+esc(it.name)+'</h3><span class="spacer"></span><span class="pfstage">'+(it.unused?'今使ってない':it.handedTo?'🤝 '+esc(nm(it.handedTo))+'さんへ引継ぎ済み':(cur<0?'完了':esc(steps[cur].name)+'中'))+'</span><span class="pfpct">'+pct+'%</span></header>';
   c+='<div class="pfsteps" role="list" aria-label="段階">'+steps.map((st,i)=>'<button type="button" role="listitem" class="pfstep'+(st.done?' done':'')+(i===cur?' cur':'')+'"'+(ctx.own?' data-act="pfStep" data-id="'+esc(it.id)+'" data-i="'+i+'"':' disabled')+' title="'+esc(st.name)+(st.done?'（済み）':'')+'"><i></i><span>'+esc(st.name)+'</span></button>').join("")+'</div>';
   c+='<div class="sub">'+(cur<0?'すべての段階が済みました 🎉':'いまの段階：<b>'+esc(steps[cur].name)+'</b>（'+(cur+1)+'/'+steps.length+'）')+(last?'・最後の動き '+esc(pfDay(last.at)):'')+(it.milestone?'・山場 '+esc(fmtDate(it.milestone)):'')+'</div>';
   if(sug && ctx.own) c+='<div class="pfsug">🤖 '+esc(pfDay(sug.at))+'の議事録より：「'+esc(sug.suggestStep)+'」まで進めますか？<span class="spacer"></span><button class="btn small primary" type="button" data-act="pfSugOk" data-id="'+esc(it.id)+'" data-step="'+esc(sug.suggestStep)+'" data-log="'+esc(sug.id)+'">進める</button><button class="btn small" type="button" data-act="pfSugNo" data-log="'+esc(sug.id)+'">まだ</button></div>';
@@ -2176,10 +2177,10 @@ function pfHandForm(it,ctx,steps,memos,open,od){
   return '<div class="pfhandform" data-id="'+esc(it.id)+'"><div class="pfhrow"><b>🤝 引継ぎ</b><span class="sub">相手のページの「引き継いだもの」に、このカード（段階・リンク・メモ）と引継ぎ書が入ります。</span></div>'
    +'<label class="pfhrow">相手 <select class="pfhto" aria-label="引き継ぐ相手"><option value="">選んでください</option>'+opts+'</select></label>'
    +'<textarea class="pfhtext" rows="10" aria-label="引継ぎ書">'+esc(pfHandText(it,steps,memos,open,od))+'</textarea>'
-   +'<label class="pfhrow"><input type="checkbox" class="pfhrm" checked> 引き継いだら自分のページから外す</label>'
+   +'<label class="pfhrow"><input type="checkbox" class="pfhrm"> 自分のページから外す（外さなければ、色を変えて残します）</label>'
    +'<div class="pfhrow"><button class="btn small primary" type="button" data-act="pfHandSave" data-id="'+esc(it.id)+'">引き継ぐ</button><button class="btn small" type="button" data-act="pfHandCopy" data-id="'+esc(it.id)+'">引継ぎ書をコピー</button><button class="btn small" type="button" data-act="pfHandCancel">やめる</button></div></div>';
 }
-function pfOrder(items){ items=items||[]; return items.filter(x=>!x.unused).concat(items.filter(x=>x.unused)); }
+function pfOrder(items){ items=items||[]; return items.filter(x=>!x.unused&&!x.handedTo).concat(items.filter(x=>!x.unused&&x.handedTo), items.filter(x=>x.unused)); }
 async function pfUnused(id){
   const pf=pfData(S.me); const f=pfFind(pf,id); if(!f) return;
   const now=nowIso(); f.it.unused=!f.it.unused; f.it.updatedAt=now;
@@ -2210,7 +2211,7 @@ async function pfHandSave(id){
     const doc={groups:tpf.groups, updatedAt:now, updatedBy:S.me}; if(tpf.mode) doc.mode=tpf.mode; if(tpf.hidden) doc.hidden=tpf.hidden; if(tpf.dismissed) doc.dismissed=tpf.dismissed;
     await S.db.doc(pfPath(to)).set(doc); S.pfDocs[to]=doc;
     if(rm){ pf.groups[f.gi].items.splice(f.ii,1); }
-    else { (f.it.memos=f.it.memos||[]).push({at:now, text:"🤝 "+nm(to)+"さんに引き継ぎました", by:S.me}); f.it.updatedAt=now; }
+    else { (f.it.memos=f.it.memos||[]).push({at:now, text:"🤝 "+nm(to)+"さんに引き継ぎました", by:S.me}); f.it.handedTo=to; f.it.handedAt=now; f.it.updatedAt=now; }
     await pfStore(pf); S.pfHand=null; toast(nm(to)+"さんに引き継ぎました"); pfRender();
   }catch(e){ writeFail(e); }
 }
