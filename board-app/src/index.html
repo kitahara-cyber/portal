@@ -415,9 +415,9 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfhandover summary{font-weight:700}
 .pfnow{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--surface)}
 .pfnowh{display:flex;align-items:center;gap:8px;font-size:12.5px}.pfnowh b{font-size:12.5px}
-.pfnowdl{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:3px 8px;margin:4px 0 0;font-size:12.5px;line-height:1.5}.pfnowdl dt{color:var(--mute);font-weight:700}.pfnowdl dd{margin:0;overflow-wrap:anywhere}
+.pfnowdl{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:3px 8px;margin:4px 0 0;font-size:12.5px;line-height:1.5}.pfnowdl dt{color:var(--mute);font-weight:700}.pfnowdl dd{margin:0;overflow-wrap:anywhere}
 .pfna{color:var(--mute);opacity:.7}.pfblk{color:var(--danger);font-weight:700}.pfod{color:var(--danger);font-weight:700}
-.pfsys{border-top:1px dashed var(--line);padding-top:6px}
+.pfsysline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;border-top:1px dashed var(--line);padding-top:6px}.pfsysscope{color:var(--ink);overflow-wrap:anywhere}.pfev{font-size:11.5px}.pfnowfoot{display:flex;align-items:center;gap:8px;font-size:11px}.pfnowdl dt{white-space:nowrap}
 .pfsyschip{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 9px;border:1px solid currentColor}.pfsyschip.ok{color:var(--ok);background:var(--ok-bg)}.pfsyschip.info{color:var(--accent);background:var(--accent-bg)}.pfsyschip.warn{color:var(--warn);background:var(--warn-bg)}.pfsyschip.danger{color:var(--danger);background:var(--danger-bg)}.pfsyschip.mute{color:var(--mute);background:var(--muted-bg)}
 .pfnowform,.pfsysform{display:flex;flex-direction:column;gap:6px}.pfnowform label,.pfsysform label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);font-weight:700}
 .pfnowform input,.pfnowform textarea,.pfsysform input,.pfsysform textarea,.pfsysform select{font:inherit;font-size:13px;font-weight:400;color:var(--ink);padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);resize:vertical}
@@ -2061,6 +2061,8 @@ function pfSub(key){
   S.pfSubs[key]=true;
   S.db.doc(pfPath(key)).onSnapshot(snap=>{ S.pfDocs[key]=snap.exists?snap.data():null; if(S.view==="portfolio" && pfWho()===key) render(); }, ()=>{});
   S.pfLogs=S.pfLogs||{};
+  S.pfSysLog=S.pfSysLog||{};
+  S.db.collection("pfsys/"+key).onSnapshot(snap=>{ S.pfSysLog[key]=snap.docs.map(d=>({id:d.id, ...d.data()})).filter(x=>x.item); if(S.view==="portfolio" && pfWho()===key) render(); }, ()=>{});
   S.db.collection("pflog/"+key).onSnapshot(snap=>{ S.pfLogs[key]=snap.docs.map(d=>({id:d.id, ...d.data()})).filter(x=>x.item); if(S.view==="portfolio" && pfWho()===key) render(); }, ()=>{});
 }
 function pfDcGroup(st){ st=String(st||""); if(/休会|停止|中断/.test(st)) return 2; if(/前|準備|未稼働/.test(st)) return 1; if(/終了|解約|完了/.test(st)) return 3; return 0; }
@@ -2155,7 +2157,7 @@ function pfNote(it,wk,ctx){
   const last=memos[0], lastDay=last?pfDay(last.at):"";
   const stg=cur<0?5:(steps.length>1?Math.round(cur/(steps.length-1)*4):0);
   let c='<article class="pfcard pfnote pfs'+stg+(it.unused?' pfunused':'')+(it.handedTo?' pfhanded':'')+'"'+(ctx.own&&!editing?' draggable="true" data-drag="pf:'+esc(it.id)+'"':'')+'><header><h3>'+esc(it.name)+'</h3><span class="spacer"></span><span class="pfstage">'+(it.unused?'今使ってない':it.handedTo?'🤝 '+esc(nm(it.handedTo))+'さんへ引継ぎ済み':(cur<0?'完了':esc(steps[cur].name)+'中'))+'</span><span class="pfpct">'+pct+'%</span></header>';
-  if(PF_BETA) c+=pfStatusBox(it,ctx,editing);
+  if(PF_BETA) c+=pfStatusBox(it,ctx,editing,memos);
   c+='<div class="pfsteps" role="list" aria-label="段階">'+steps.map((st,i)=>'<button type="button" role="listitem" class="pfstep'+(st.done?' done':'')+(i===cur?' cur':'')+'"'+(ctx.own?' data-act="pfStep" data-id="'+esc(it.id)+'" data-i="'+i+'"':' disabled')+' title="'+esc(st.name)+(st.done?'（済み）':'')+'"><i></i><span>'+esc(st.name)+'</span></button>').join("")+'</div>';
   c+='<div class="sub">'+(cur<0?'すべての段階が済みました 🎉':'いまの段階：<b>'+esc(steps[cur].name)+'</b>（'+(cur+1)+'/'+steps.length+'）')+(last?'・最後の動き '+esc(pfDay(last.at)):'')+(it.milestone?'・山場 '+esc(fmtDate(it.milestone)):'')+'</div>';
   if(sug && ctx.own) c+='<div class="pfsug">🤖 '+esc(pfDay(sug.at))+'の議事録より：「'+esc(sug.suggestStep)+'」まで進めますか？<span class="spacer"></span><button class="btn small primary" type="button" data-act="pfSugOk" data-id="'+esc(it.id)+'" data-step="'+esc(sug.suggestStep)+'" data-log="'+esc(sug.id)+'">進める</button><button class="btn small" type="button" data-act="pfSugNo" data-log="'+esc(sug.id)+'">まだ</button></div>';
@@ -2203,43 +2205,62 @@ const PF_SYS=[["稼働中","ok"],["試験中","info"],["要確認","warn"],["停
 function pfSysOf(it){ const s=it.sys||{}; return {state:PF_SYS.some(x=>x[0]===s.state)?s.state:"未確認", checkedAt:s.checkedAt||"", scope:s.scope||"", evidence:Array.isArray(s.evidence)?s.evidence:[], by:s.by||"", at:s.at||""}; }
 function pfDT(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return String(iso); return (d.getMonth()+1)+"/"+d.getDate()+"（"+WD[d.getDay()]+"）"+pad(d.getHours())+":"+pad(d.getMinutes()); }
 function pfLocalDT(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return ""; return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); }
-function pfStatusBox(it,ctx,editing){
-  const n=it.now||{}, sy=pfSysOf(it), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
-  const v=(x,f)=>x?f(x):'<span class="pfna">未入力</span>';
+function pfParseMemo(t){
+  t=String(t||""); if(!/現状\s*[：:]/.test(t)) return null;
+  const keys=[["situation",/現状\s*[：:]/],["blocker",/止まり\s*[：:]/],["ball",/ボール\s*[：:]/],["next",/次\s*[：:]/],["due",/期限\s*[：:]|期限未設定|期限なし/]];
+  const pos=keys.map(([k,re])=>{ const m=re.exec(t); return m?{k,i:m.index,j:m.index+m[0].length}:null; }).filter(Boolean).sort((a,b)=>a.i-b.i);
+  const o={};
+  pos.forEach((p,n)=>{ const end=n+1<pos.length?pos[n+1].i:t.length; let v=t.slice(p.j,end).replace(/^[\s：:]+/,"").replace(/[。｜|、\s]+$/,"").trim(); if(p.k==="due"){ const m=v.match(/(\d{1,2})\/(\d{1,2})/); v=/未設定|なし/.test(v)||!m?"":todayStr().slice(0,4)+"-"+pad(+m[1])+"-"+pad(+m[2]); } if(v) o[p.k]=v; });
+  return Object.keys(o).length?o:null;
+}
+function pfNowOf(it,memos){
+  const man=it.now&&it.now.at?it.now:null;
+  const m=(memos||[]).find(x=>pfParseMemo(x.text));
+  const auto=m?{...pfParseMemo(m.text), at:m.at, src:"memo"}:null;
+  if(man && (!auto || String(man.at)>=String(auto.at))) return {...man, src:"manual"};
+  return auto;
+}
+function pfSysAuto(key,id){ const L=((S.pfSysLog||{})[key]||[]).filter(x=>x.item===id); return L.sort((a,b)=>String(b.checkedAt||b.at||"").localeCompare(String(a.checkedAt||a.at||"")))[0]||null; }
+function pfStatusBox(it,ctx,editing,memos){
+  const n=pfNowOf(it,memos)||{}, man=it.sys&&it.sys.at?it.sys:null, au=pfSysAuto(ctx.key,it.id);
+  const sysRaw=(man&&(!au||String(man.at)>=String(au.at||au.checkedAt)))?{...man,src:"manual"}:(au?{...au,src:"auto"}:null);
+  const sy=pfSysOf({sys:sysRaw||{}}), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
   const od=n.due && n.due<todayStr();
   let c='<section class="pfnow" aria-label="いまの状態">';
-  if(ctx.own && !editing && S.pfNowEdit===it.id){
-    c+='<div class="pfnowform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>いまの状態を更新</b></div>'
-      +'<label>現在の状況<textarea class="pfn-sit" rows="2" placeholder="例：たたき完成。白石さんの確認待ち">'+esc(n.situation||"")+'</textarea></label>'
-      +'<label>止まっている理由<input type="text" class="pfn-blk" value="'+esc(n.blocker||"")+'" placeholder="止まっていなければ空でOK"></label>'
-      +'<label>誰ボール<input type="text" class="pfn-ball" list="pfBallList" value="'+esc(n.ball||"")+'" placeholder="例：北原／白石さん／GOさん"></label>'
-      +'<label>次の一手<input type="text" class="pfn-next" value="'+esc(n.next||"")+'" placeholder="例：仕様をテキストにまとめて共有"></label>'
-      +'<label>期限<input type="date" class="pfn-due" value="'+esc(n.due||"")+'"></label>'
-      +'<datalist id="pfBallList">'+S.roster.map(m=>'<option value="'+esc(m.name||m.full||"")+'">').join("")+'</datalist>'
-      +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfNowSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfNowCancel">やめる</button></div></div>';
-  } else {
-    c+='<div class="pfnowh"><b>いまの状態</b>'+(n.at?'<span class="sub">更新 '+esc(pfDT(n.at))+(n.by?'・'+esc(nm(n.by)):'')+'</span>':'')+'<span class="spacer"></span>'+(ctx.own&&!editing?'<button type="button" class="linkbtn" data-act="pfNowOpen" data-id="'+esc(it.id)+'">✏️ 更新</button>':'')+'</div>'
-      +'<dl class="pfnowdl"><dt>現在の状況</dt><dd>'+v(n.situation,x=>pfText(x))+'</dd>'
-      +'<dt>止まっている理由</dt><dd>'+v(n.blocker,x=>'<span class="pfblk">'+esc(x)+'</span>')+'</dd>'
-      +'<dt>誰ボール</dt><dd>'+v(n.ball,x=>'<b>'+esc(x)+'</b>')+'</dd>'
-      +'<dt>次の一手</dt><dd>'+v(n.next,x=>esc(x))+'</dd>'
-      +'<dt>期限</dt><dd>'+v(n.due,x=>'<span class="'+(od?'pfod':'')+'">'+esc(fmtDate(x))+(od?'（期限切れ）':'')+'</span>')+'</dd></dl>';
-  }
-  if(ctx.own && !editing && S.pfSysEdit===it.id){
-    c+='<div class="pfsysform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>システムの稼働状況を記録</b></div>'
-      +'<label>稼働状況<select class="pfs-state">'+PF_SYS.map(x=>'<option'+(x[0]===sy.state?' selected':'')+'>'+x[0]+'</option>').join("")+'</select></label>'
-      +'<p class="pfnote-hint">設定がオン・画面が開く・社内通知が届く、だけでは外部への送信まで確認済みにしないでください。確認できた範囲と、まだ確認していない範囲を分けて書きます。</p>'
-      +'<label>最終確認日時<span class="pfdtrow"><input type="datetime-local" class="pfs-at" value="'+esc(pfLocalDT(sy.checkedAt||""))+'"><button type="button" class="linkbtn" data-act="pfSysNow" data-id="'+esc(it.id)+'">今の時刻を入れる</button></span></label>'
-      +'<label>確認できた範囲<textarea class="pfs-scope" rows="3" placeholder="例：本番画面でv14を確認／19時の実送信は未確認">'+esc(sy.scope)+'</textarea></label>'
-      +'<label>根拠リンク（1行に1つ）<textarea class="pfs-ev" rows="2" placeholder="https://…">'+esc(sy.evidence.join("\n"))+'</textarea></label>'
-      +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfSysSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfSysCancel">やめる</button></div></div>';
-  } else {
-    c+='<div class="pfsys"><div class="pfnowh"><b>システムの稼働状況</b><span class="pfsyschip '+sc+'">'+esc(sy.state)+'</span><span class="spacer"></span>'+(ctx.own&&!editing?'<button type="button" class="linkbtn" data-act="pfSysOpen" data-id="'+esc(it.id)+'">✏️ 記録</button>':'')+'</div>'
-      +'<dl class="pfnowdl"><dt>最終確認日時</dt><dd>'+v(sy.checkedAt,x=>esc(pfDT(x)))+'</dd>'
-      +'<dt>確認できた範囲</dt><dd>'+v(sy.scope,x=>pfText(x))+'</dd>'
-      +'<dt>根拠リンク</dt><dd>'+(sy.evidence.length?sy.evidence.map(u=>'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(pfLinkName({url:u}))+'</a>').join("、"):'<span class="pfna">未入力</span>')+'</dd></dl></div>';
-  }
+  if(ctx.own && !editing && S.pfNowEdit===it.id) return c+pfNowFormHtml(it,n)+'</section>';
+  if(ctx.own && !editing && S.pfSysEdit===it.id) return c+pfSysFormHtml(it,sy)+'</section>';
+  const rows=[];
+  if(n.situation) rows.push('<dt>いま</dt><dd>'+pfText(n.situation)+'</dd>');
+  if(n.blocker) rows.push('<dt>止まり</dt><dd class="pfblk">'+esc(n.blocker)+'</dd>');
+  if(n.ball||n.next) rows.push('<dt>次</dt><dd>'+(n.ball?'<b>'+esc(n.ball)+'</b>'+(n.next?'：':''):'')+esc(n.next||"")+(n.due?' <span class="'+(od?'pfod':'sub')+'">（'+esc(fmtDate(n.due))+(od?' 期限切れ':'まで')+'）</span>':'')+'</dd>');
+  c+=(rows.length?'<dl class="pfnowdl">'+rows.join("")+'</dl>':'<div class="sub">いまの状態はまだありません（「現状：〜 止まり：〜 ボール：〜 次：〜」の形でメモを書くと自動で入ります）</div>');
+  c+='<div class="pfsysline"><span class="pfsyschip '+sc+'">'+esc(sy.state)+'</span>'
+    +(sy.checkedAt?'<span class="sub">'+esc(pfDT(sy.checkedAt))+'</span>':'')
+    +(sy.scope?'<span class="pfsysscope">'+esc(sy.scope)+'</span>':'')
+    +sy.evidence.slice(0,3).map(u=>'<a href="'+esc(u)+'" target="_blank" rel="noopener" class="pfev">根拠</a>').join("")+'</div>';
+  const srcN=n.src==="memo"?'メモ（'+esc(pfDay(n.at))+'）から':n.src==="manual"?'手入力（'+esc(pfDay(n.at))+'）':'';
+  const srcS=sysRaw?(sysRaw.src==="auto"?'稼働は実行ログ等から自動':'稼働は手入力'):'稼働は未記録';
+  c+='<div class="pfnowfoot sub">'+[srcN,srcS].filter(Boolean).join("・")+(ctx.own&&!editing?'<span class="spacer"></span><button type="button" class="linkbtn" data-act="pfNowOpen" data-id="'+esc(it.id)+'">✏️ 状態</button><button type="button" class="linkbtn" data-act="pfSysOpen" data-id="'+esc(it.id)+'">✏️ 稼働</button>':'')+'</div>';
   return c+'</section>';
+}
+function pfNowFormHtml(it,n){
+  return '<div class="pfnowform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>いまの状態を手で直す</b></div>'
+    +'<label>いま（現在の状況）<textarea class="pfn-sit" rows="2">'+esc(n.situation||"")+'</textarea></label>'
+    +'<label>止まり（止まっている理由）<input type="text" class="pfn-blk" value="'+esc(n.blocker||"")+'"></label>'
+    +'<label>ボール（誰が持っているか）<input type="text" class="pfn-ball" list="pfBallList" value="'+esc(n.ball||"")+'"></label>'
+    +'<label>次の一手<input type="text" class="pfn-next" value="'+esc(n.next||"")+'"></label>'
+    +'<label>期限<input type="date" class="pfn-due" value="'+esc(n.due||"")+'"></label>'
+    +'<datalist id="pfBallList">'+S.roster.map(m=>'<option value="'+esc(m.name||m.full||"")+'">').join("")+'</datalist>'
+    +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfNowSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfNowCancel">やめる</button></div></div>';
+}
+function pfSysFormHtml(it,sy){
+  return '<div class="pfsysform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>稼働状況を手で記録</b></div>'
+    +'<label>稼働状況<select class="pfs-state">'+PF_SYS.map(x=>'<option'+(x[0]===sy.state?' selected':'')+'>'+x[0]+'</option>').join("")+'</select></label>'
+    +'<p class="pfnote-hint">設定オン・画面が開く・社内通知が届く、だけでは外部への送信まで確認済みにしない。確認できた範囲と未確認の範囲を分けて書く。</p>'
+    +'<label>最終確認日時<span class="pfdtrow"><input type="datetime-local" class="pfs-at" value=""><button type="button" class="linkbtn" data-act="pfSysNow" data-id="'+esc(it.id)+'">今の時刻を入れる</button></span></label>'
+    +'<label>確認できた範囲<textarea class="pfs-scope" rows="2" placeholder="例：本番画面でv14を確認／19時の実送信は未確認"></textarea></label>'
+    +'<label>根拠リンク（1行に1つ）<textarea class="pfs-ev" rows="2" placeholder="https://…"></textarea></label>'
+    +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfSysSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfSysCancel">やめる</button></div></div>';
 }
 function pfFormBox(cls,id){ return [...document.querySelectorAll("."+cls)].find(b=>b.dataset.id===id); }
 async function pfNowSave(id){
