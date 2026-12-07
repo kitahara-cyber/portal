@@ -418,6 +418,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfnowdl{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:3px 8px;margin:4px 0 0;font-size:12.5px;line-height:1.5}.pfnowdl dt{color:var(--mute);font-weight:700}.pfnowdl dd{margin:0;overflow-wrap:anywhere}
 .pfna{color:var(--mute);opacity:.7}.pfblk{color:var(--danger);font-weight:700}.pfod{color:var(--danger);font-weight:700}
 .pfsum{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink);min-width:0}.pfsum:hover{border-color:var(--pfc,var(--accent))}
+.pfprio{flex:none;font-size:11px;font-weight:700;border-radius:999px;padding:0 7px;border:1px solid currentColor}.pfprio.danger{color:var(--danger);background:var(--danger-bg)}.pfprio.warn{color:var(--warn);background:var(--warn-bg)}.pfprio.mute{color:var(--mute);background:var(--muted-bg)}
+.pfprios{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px}.pfpriosh{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}.pfprios ol{margin:6px 0 0;padding-left:1.6em;display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:4px 16px}.pfprioitem{display:flex;align-items:center;gap:6px;border:0;background:none;padding:2px 0;font:inherit;font-size:13px;cursor:pointer;text-align:left;color:var(--ink);min-width:0}.pfprioitem .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfprioitem:hover b{text-decoration:underline}
 .pfsr{display:flex;align-items:center;gap:6px;min-width:0}.pfstopchip{flex:none;font-size:11px;font-weight:700;color:#fff;background:var(--danger);border-radius:999px;padding:0 7px}.pfsl-t.danger{color:var(--danger)}.pfsl-t b.danger{color:var(--danger)}.pfsl-t b.pfwarn{color:var(--warn)}.pfbug{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfbug.ok{color:var(--ok);background:var(--ok-bg)}.pfbug.danger{color:var(--danger);background:var(--danger-bg)}.pfbug.mute{color:var(--mute);background:var(--muted-bg)}
 .pfsl-k{flex:none;width:6.2em;font-weight:700;font-size:11.5px;color:var(--mute)}.pfsl-k.danger{color:var(--danger)}.pfsl-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfsl-d{flex:none;font-size:11.5px;color:var(--mute)}.pfsl-d.danger{color:var(--danger);font-weight:700}.pfsl-x{flex:none;font-size:11.5px;color:var(--accent)}
 .pfbody{display:flex;flex-direction:column;gap:inherit}.pfbody[hidden]{display:none}
@@ -2114,6 +2116,7 @@ function viewPortfolio(){
   if(!own) h+='<div class="banner">'+esc(who.full||who.name)+'さんのページを見ています（書き換えられるのは本人だけです）。</div>';
   if(pf.mode==="dc" && !S.clients.length) h+='<div class="banner">担当案件の一覧を読み込んでいます…</div>';
   if(S.pfAdd && own) h+=pfAddForm(pf);
+  if(PF_BETA && pf.mode!=="dc") h+=pfPrioStrip(pf,{key,own,idx,pf});
   if(layout==="cols"){
     h+='<div class="pfcols">'+pf.groups.map((g,gi)=>'<section class="pfcol"'+(own?' data-dropcol="pfg:'+gi+'"':'')+'><h2>'+esc(g.name)+' <span class="sub">'+(g.items||[]).length+'</span></h2>'+((g.items||[]).length?pfOrder(g.items).map(it=>((pf.mode==='dc'&&!it.note)?pfCard:pfNote)(it,wk,{own,idx,compact:true,pf,key})).join(""):'<div class="empty" style="padding:10px">'+(own?'ここへドラッグして移せます':'なし')+'</div>')+'</section>').join("")+'</div>';
   } else {
@@ -2227,6 +2230,33 @@ function pfNowOf(it,memos){
 }
 function pfSysAuto(key,id){ const L=((S.pfSysLog||{})[key]||[]).filter(x=>x.item===id); return L.sort((a,b)=>String(b.checkedAt||b.at||"").localeCompare(String(a.checkedAt||a.at||""))||String(b.at||"").localeCompare(String(a.at||"")))[0]||null; }
 function pfSysPick(it,ctx){ const man=it.sys&&it.sys.at?it.sys:null, au=pfSysAuto(ctx.key,it.id); return (man&&(!au||String(man.at)>=String(au.at||au.checkedAt)))?{...man,src:"manual"}:(au?{...au,src:"auto"}:null); }
+function pfMemosOf(it,ctx){
+  const dismissed=new Set((ctx.pf&&ctx.pf.dismissed)||[]);
+  const ai=((S.pfLogs||{})[ctx.key]||[]).filter(x=>x.item===it.id && !dismissed.has(x.id));
+  return [...(it.memos||[]).map(m=>({...m,kind:"me"})), ...ai.map(x=>({at:x.at,text:x.text,kind:"ai"}))].sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")));
+}
+const PF_PRIO=[["高","danger"],["中","warn"],["低","mute"]];
+function pfPrio(it,ctx,memos){
+  if(it.unused || it.handedTo) return {score:-1, level:"", reasons:[], manual:false};
+  const n=pfNowOf(it,memos||pfMemosOf(it,ctx))||{}, wl=pfWuOf(it,ctx), wu=wl&&wl.wu, raw=pfSysPick(it,ctx), t=todayStr();
+  let sc=0; const r=[];
+  if(n.due){ const d=dayDiff(n.due); if(d<0){ sc+=50; r.push("期限切れ"); } else if(d<=3){ sc+=25; r.push(d===0?"今日まで":d+"日後まで"); } }
+  if(wu&&wu.waitMe){ sc+=30+(wu.overdue?20:0); r.push("自分の確認待ち "+wu.waitMe+(wu.overdue?"（超過あり）":"")); }
+  else if(wu&&wu.overdue){ sc+=10; r.push("依頼先が期限超過 "+wu.overdue); }
+  if(n.blocker){ const mine=/北原/.test(String(n.ball||"")); sc+=mine?20:10; r.push(mine?"止まり（自分のボール）":"止まり"); }
+  if(raw){ if(raw.state==="停止中"){ sc+=30; r.push("システム停止中"); } else if(raw.state==="要確認"){ sc+=25; r.push("稼働の確認が必要"); } if(raw.bugs&&raw.bugs.state==="あり"){ sc+=15; r.push("バグあり"); } }
+  let level=sc>=50?"高":sc>=20?"中":"低", manual=false;
+  if(it.prio && PF_PRIO.some(x=>x[0]===it.prio)){ level=it.prio; manual=true; sc=it.prio==="高"?Math.max(sc,100):it.prio==="中"?Math.max(Math.min(sc,49),40):Math.min(sc,10); }
+  return {score:sc, level, reasons:r, manual};
+}
+function pfPrioChip(p){ if(!p||!p.level) return ""; const c=(PF_PRIO.find(x=>x[0]===p.level)||[])[1]||"mute"; return '<span class="pfprio '+c+'" title="'+esc((p.manual?"手で設定":"自動")+(p.reasons.length?"：":"")+p.reasons.join("・"))+'">優先 '+p.level+'</span>'; }
+function pfPrioStrip(pf,ctx){
+  const list=[]; pf.groups.forEach(g=>(g.items||[]).forEach(it=>{ const p=pfPrio(it,{...ctx,pf}); if(p.score>0 && p.level!=="低") list.push({it,p}); }));
+  list.sort((a,b)=>b.p.score-a.p.score);
+  if(!list.length) return '<div class="pfprios"><b>優先順位</b><span class="sub">いま急ぎのものはありません</span></div>';
+  return '<div class="pfprios"><div class="pfpriosh"><b>優先順位</b><span class="sub">期限・自分の確認待ち・止まり・稼働の問題から自動で並べています（カードの「✏️ 状態」で手で高・中・低も決められます）</span></div><ol>'
+    +list.slice(0,8).map(({it,p})=>'<li><button type="button" class="pfprioitem" data-act="pfToggle" data-id="'+esc(it.id)+'">'+pfPrioChip(p)+'<b>'+esc(it.name)+'</b><span class="sub">'+esc(p.reasons.join("・")||(p.manual?"手で設定":""))+'</span></button></li>').join("")+'</ol></div>';
+}
 function pfIsSys(it,ctx,raw){ return !!raw || /CSプロジェクト|システム/.test(String(it._grp||"")); }
 function pfBugHtml(bg){
   if(!bg || !bg.state || bg.state==="未チェック") return '<span class="pfbug mute">🐞 バグ：未チェック</span>';
@@ -2243,7 +2273,7 @@ function pfSummaryLine(it,ctx,memos,open){
   h+='<span class="pfsr"><span class="pfsl-k">🙋 誰ボール</span><span class="pfsl-t"><b>'+(n.ball?esc(n.ball):'<span class="sub">未記入</span>')+'</b></span>'
     +(n.blocker?'<span class="pfstopchip" title="止まり：'+esc(n.blocker)+'">止まり</span>':'')
     +(n.due?'<span class="pfsl-d'+(od?' danger':'')+'">'+esc(fmtDate(n.due))+(od?' 期限切れ':'')+'</span>':'')
-    +'<span class="pfsl-x">'+(open?'閉じる ▴':'詳細 ▾')+'</span></span>';
+    +pfPrioChip(pfPrio(it,ctx,memos))+'<span class="pfsl-x">'+(open?'閉じる ▴':'詳細 ▾')+'</span></span>';
   h+='<span class="pfsr"><span class="pfsl-k">🔧 いま</span><span class="pfsl-t">'+(doing?esc(doing):'<span class="sub">メモに「現状：〜」を書くと出ます</span>')+'</span></span>';
   if(wu) h+='<span class="pfsr"><span class="pfsl-k">📋 WU Base</span><span class="pfsl-t">'+[wu.doing?'対応中 '+wu.doing:'', wu.waitMe?'<b class="pfwarn">自分の確認待ち '+wu.waitMe+'</b>':'', wu.todo?'未着手 '+wu.todo:'', wu.overdue?'<b class="danger">期限超過 '+wu.overdue+'</b>':''].filter(Boolean).join('・')+'</span><span class="pfsl-d">'+esc(pfDay(wl.at))+'</span></span>';
   if(n.blocker) h+='<span class="pfsr"><span class="pfsl-k danger">⛔ 止まり</span><span class="pfsl-t danger">'+esc(n.blocker)+'</span></span>';
@@ -2279,6 +2309,7 @@ function pfNowFormHtml(it,n){
     +'<label>ボール（誰が持っているか）<input type="text" class="pfn-ball" list="pfBallList" value="'+esc(n.ball||"")+'"></label>'
     +'<label>次の一手<input type="text" class="pfn-next" value="'+esc(n.next||"")+'"></label>'
     +'<label>期限<input type="date" class="pfn-due" value="'+esc(n.due||"")+'"></label>'
+    +'<label>優先度<select class="pfn-prio"><option value=""'+(!it.prio?' selected':'')+'>自動（期限・確認待ちなどから）</option>'+PF_PRIO.map(x=>'<option'+(it.prio===x[0]?' selected':'')+'>'+x[0]+'</option>').join("")+'</select></label>'
     +'<datalist id="pfBallList">'+S.roster.map(m=>'<option value="'+esc(m.name||m.full||"")+'">').join("")+'</datalist>'
     +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfNowSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfNowCancel">やめる</button></div></div>';
 }
@@ -2299,6 +2330,7 @@ async function pfNowSave(id){
   const next={situation:q(".pfn-sit"), blocker:q(".pfn-blk"), ball:q(".pfn-ball"), next:q(".pfn-next"), due:q(".pfn-due"), at:now, by:S.me};
   if(f.it.now && f.it.now.at) (f.it.nowHist=f.it.nowHist||[]).unshift(f.it.now); if(f.it.nowHist) f.it.nowHist=f.it.nowHist.slice(0,30);
   f.it.now=next; f.it.updatedAt=now;
+  const pr=b.querySelector(".pfn-prio"); if(pr){ if(pr.value) f.it.prio=pr.value; else delete f.it.prio; }
   try{ await pfStore(pf); S.pfNowEdit=null; toast("いまの状態を保存しました"); pfRender(); }catch(e){ writeFail(e); }
 }
 async function pfSysSave(id){
@@ -3184,7 +3216,7 @@ document.addEventListener("click", async e=>{
     case "pfLinkSave": pfLinkSave(el.dataset.id); break;
     case "pfLinkDel": pfLinkDel(el.dataset.id, Number(el.dataset.i)); break;
     case "pfUnused": pfUnused(el.dataset.id); break;
-    case "pfToggle": { S.pfCardOpen=S.pfCardOpen||{}; S.pfCardOpen[el.dataset.id]=!S.pfCardOpen[el.dataset.id]; pfRender(); break; }
+    case "pfToggle": { S.pfCardOpen=S.pfCardOpen||{}; const fromStrip=el.classList.contains("pfprioitem"); S.pfCardOpen[el.dataset.id]=fromStrip?true:!S.pfCardOpen[el.dataset.id]; pfRender(); if(fromStrip){ const c=[...document.querySelectorAll(".pfsum")].find(x=>x.dataset.id===el.dataset.id); if(c) c.scrollIntoView({block:"center",behavior:"smooth"}); } break; }
     case "pfNowOpen": S.pfNowEdit=el.dataset.id; S.pfSysEdit=null; pfRender(); break;
     case "pfNowCancel": S.pfNowEdit=null; pfRender(); break;
     case "pfNowSave": pfNowSave(el.dataset.id); break;
