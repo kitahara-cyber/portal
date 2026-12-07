@@ -475,7 +475,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 <script>
 "use strict";
 /* ============ 固定設定 ============ */
-const PF_BETA = !!(window.__GAS && window.__GAS.view==="pfbeta");
+const PF_BETA = !!(window.__GAS && window.__GAS.view==="pfbeta");   // ?v=pfbeta で開くとプロジェクト進捗から始まる
+const PF_NEW = true;   // いまの状態・稼働状況・優先順位・畳んだカード（12/7 本番公開）
 const PAGE_URL = (window.__GAS && window.__GAS.url) || "https://claude.ai/artifact/JNvCVQjjvQus16Za658V8P";
 function taskUrl(id){ return window.__GAS ? PAGE_URL+"?t="+id : PAGE_URL+"#t-"+id; }
 const SHEET_ID = "1GKcj5qfLoaUlhqxEMEicIxhPbCPCyLkUCJkELnK6wkg"; // タスク管理表
@@ -2116,7 +2117,7 @@ function viewPortfolio(){
   if(!own) h+='<div class="banner">'+esc(who.full||who.name)+'さんのページを見ています（書き換えられるのは本人だけです）。</div>';
   if(pf.mode==="dc" && !S.clients.length) h+='<div class="banner">担当案件の一覧を読み込んでいます…</div>';
   if(S.pfAdd && own) h+=pfAddForm(pf);
-  if(PF_BETA && pf.mode!=="dc") h+=pfPrioStrip(pf,{key,own,idx,pf});
+  if(PF_NEW && pf.mode!=="dc") h+=pfPrioStrip(pf,{key,own,idx,pf});
   if(layout==="cols"){
     h+='<div class="pfcols">'+pf.groups.map((g,gi)=>'<section class="pfcol"'+(own?' data-dropcol="pfg:'+gi+'"':'')+'><h2>'+esc(g.name)+' <span class="sub">'+(g.items||[]).length+'</span></h2>'+((g.items||[]).length?pfOrder(g.items).map(it=>((pf.mode==='dc'&&!it.note)?pfCard:pfNote)(it,wk,{own,idx,compact:true,pf,key})).join(""):'<div class="empty" style="padding:10px">'+(own?'ここへドラッグして移せます':'なし')+'</div>')+'</section>').join("")+'</div>';
   } else {
@@ -2164,9 +2165,9 @@ function pfNote(it,wk,ctx){
   const last=memos[0], lastDay=last?pfDay(last.at):"";
   const stg=cur<0?5:(steps.length>1?Math.round(cur/(steps.length-1)*4):0);
   let c='<article class="pfcard pfnote pfs'+stg+(it.unused?' pfunused':'')+(it.handedTo?' pfhanded':'')+'"'+(ctx.own&&!editing?' draggable="true" data-drag="pf:'+esc(it.id)+'"':'')+'><header><h3>'+esc(it.name)+'</h3><span class="spacer"></span><span class="pfstage">'+(it.unused?'今使ってない':it.handedTo?'🤝 '+esc(nm(it.handedTo))+'さんへ引継ぎ済み':(cur<0?'完了':esc(steps[cur].name)+'中'))+'</span><span class="pfpct">'+pct+'%</span></header>';
-  const pfOpenNow=PF_BETA && (editing || S.pfNowEdit===it.id || S.pfSysEdit===it.id || S.pfHand===it.id || S.pfLinkAdd===it.id || S.pfUpBusy===it.id || !!(S.pfCardOpen&&S.pfCardOpen[it.id]));
+  const pfOpenNow=PF_NEW && (editing || S.pfNowEdit===it.id || S.pfSysEdit===it.id || S.pfHand===it.id || S.pfLinkAdd===it.id || S.pfUpBusy===it.id || !!(S.pfCardOpen&&S.pfCardOpen[it.id]));
   c+='<div class="pfsteps" role="list" aria-label="段階">'+steps.map((st,i)=>'<button type="button" role="listitem" class="pfstep'+(st.done?' done':'')+(i===cur?' cur':'')+'"'+(ctx.own?' data-act="pfStep" data-id="'+esc(it.id)+'" data-i="'+i+'"':' disabled')+' title="'+esc(st.name)+(st.done?'（済み）':'')+'"><i></i><span>'+esc(st.name)+'</span></button>').join("")+'</div>';
-  if(PF_BETA) c+=pfSummaryLine(it,ctx,memos,pfOpenNow)+'<div class="pfbody"'+(pfOpenNow?'':' hidden')+'>'+pfStatusBox(it,ctx,editing,memos);
+  if(PF_NEW) c+=pfSummaryLine(it,ctx,memos,pfOpenNow)+'<div class="pfbody"'+(pfOpenNow?'':' hidden')+'>'+pfStatusBox(it,ctx,editing,memos);
   c+='<div class="sub">'+(cur<0?'すべての段階が済みました 🎉':'いまの段階：<b>'+esc(steps[cur].name)+'</b>（'+(cur+1)+'/'+steps.length+'）')+(last?'・最後の動き '+esc(pfDay(last.at)):'')+(it.milestone?'・山場 '+esc(fmtDate(it.milestone)):'')+'</div>';
   if(sug && ctx.own) c+='<div class="pfsug">🤖 '+esc(pfDay(sug.at))+'の議事録より：「'+esc(sug.suggestStep)+'」まで進めますか？<span class="spacer"></span><button class="btn small primary" type="button" data-act="pfSugOk" data-id="'+esc(it.id)+'" data-step="'+esc(sug.suggestStep)+'" data-log="'+esc(sug.id)+'">進める</button><button class="btn small" type="button" data-act="pfSugNo" data-log="'+esc(sug.id)+'">まだ</button></div>';
   c+=pfLinks(it,ctx,editing);
@@ -2180,7 +2181,7 @@ function pfNote(it,wk,ctx){
   c+= memos.length ? '<ul class="pflogs">'+show.map(row).join("")+'</ul>'+(rest.length?'<details class="pfdone"><summary>前のメモ '+rest.length+'件</summary><ul class="pflogs">'+rest.map(row).join("")+'</ul></details>':'') : '<div class="sub">まだメモはありません。'+(ctx.own?'1行書くか、議事録から自動で入るのを待ってください。':'')+'</div>';
   if(all.length) c+='<details class="pfdone"><summary>つないだタスク：未完了 '+open.length+(od.length?'・<span style="color:var(--danger)">期限切れ '+od.length+'</span>':'')+'</summary>'+(open.length?'<div class="prows">'+sortTasks(open).slice(0,8).map(projRow).join("")+'</div>':'<div class="sub">未完了はありません</div>')+'</details>';
   c+='<div class="pfact">'+(ctx.own&&!editing?'<button class="btn small" type="button" data-act="pfEdit" data-id="'+esc(it.id)+'">編集</button>':'')+(ctx.own?'<button class="btn small" type="button" data-act="pfNew" data-id="'+esc((it.projects||[]).find(id=>proj(id))||"")+'" data-client="'+esc(it.client||"")+'">＋ タスク</button>':'')+(ctx.own&&!editing&&S.pfHand!==it.id?'<button class="btn small" type="button" data-act="pfHandOpen" data-id="'+esc(it.id)+'">🤝 引継ぎ</button>':'')+(ctx.own&&!editing?'<button class="btn small" type="button" data-act="pfUnused" data-id="'+esc(it.id)+'">'+(it.unused?'▶ また使う':'⏸ 今使ってない')+'</button>':'')+'</div>';
-  return c+(PF_BETA?'</div>':'')+'</article>';
+  return c+(PF_NEW?'</div>':'')+'</article>';
 }
 function pfHandText(it,steps,memos,open,od){
   const cur=steps.findIndex(x=>!x.done), L=[];
