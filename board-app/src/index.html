@@ -421,7 +421,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfsyschip{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 9px;border:1px solid currentColor}.pfsyschip.ok{color:var(--ok);background:var(--ok-bg)}.pfsyschip.info{color:var(--accent);background:var(--accent-bg)}.pfsyschip.warn{color:var(--warn);background:var(--warn-bg)}.pfsyschip.danger{color:var(--danger);background:var(--danger-bg)}.pfsyschip.mute{color:var(--mute);background:var(--muted-bg)}
 .pfnowform,.pfsysform{display:flex;flex-direction:column;gap:6px}.pfnowform label,.pfsysform label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);font-weight:700}
 .pfnowform input,.pfnowform textarea,.pfsysform input,.pfsysform textarea,.pfsysform select{font:inherit;font-size:13px;font-weight:400;color:var(--ink);padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);resize:vertical}
-.pfnote-hint{margin:0;font-size:11.5px;color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:5px 8px;line-height:1.5}.pfnowbtn{display:flex;gap:6px}
+.pfnote-hint{margin:0;font-size:11.5px;color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:5px 8px;line-height:1.5}.pfnowbtn{display:flex;gap:6px}.pfdtrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .fccounts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}.fccnt{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 14px;min-width:88px}.fccnt b{display:block;font-size:24px;line-height:1.15;color:var(--accent)}.fccnt span{font-size:12px;color:var(--mute)}.fccnt.fcn-wait b{color:var(--info)}.fccnt.fcn-od b{color:var(--danger)}.fccnt.fcn-ok b{color:var(--ok)}
 .fcstrip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}.fcday{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 7px;min-height:110px;display:flex;flex-direction:column;gap:5px}.fcday.today{border-color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}.fcday.off{opacity:.55}
 .fcdh{display:flex;align-items:baseline;gap:6px}.fcdh b{font-size:18px}.fcdh span{font-size:12px;color:var(--mute)}
@@ -2202,7 +2202,7 @@ async function pfUnused(id){
 const PF_SYS=[["稼働中","ok"],["試験中","info"],["要確認","warn"],["停止中","danger"],["未確認","mute"]];
 function pfSysOf(it){ const s=it.sys||{}; return {state:PF_SYS.some(x=>x[0]===s.state)?s.state:"未確認", checkedAt:s.checkedAt||"", scope:s.scope||"", evidence:Array.isArray(s.evidence)?s.evidence:[], by:s.by||"", at:s.at||""}; }
 function pfDT(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return String(iso); return (d.getMonth()+1)+"/"+d.getDate()+"（"+WD[d.getDay()]+"）"+pad(d.getHours())+":"+pad(d.getMinutes()); }
-function pfLocalDT(iso){ const d=iso?new Date(iso):new Date(); if(isNaN(d)) return ""; return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); }
+function pfLocalDT(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return ""; return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); }
 function pfStatusBox(it,ctx,editing){
   const n=it.now||{}, sy=pfSysOf(it), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
   const v=(x,f)=>x?f(x):'<span class="pfna">未入力</span>';
@@ -2229,7 +2229,7 @@ function pfStatusBox(it,ctx,editing){
     c+='<div class="pfsysform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>システムの稼働状況を記録</b></div>'
       +'<label>稼働状況<select class="pfs-state">'+PF_SYS.map(x=>'<option'+(x[0]===sy.state?' selected':'')+'>'+x[0]+'</option>').join("")+'</select></label>'
       +'<p class="pfnote-hint">設定がオン・画面が開く・社内通知が届く、だけでは外部への送信まで確認済みにしないでください。確認できた範囲と、まだ確認していない範囲を分けて書きます。</p>'
-      +'<label>最終確認日時<input type="datetime-local" class="pfs-at" value="'+esc(pfLocalDT(sy.checkedAt||""))+'"></label>'
+      +'<label>最終確認日時<span class="pfdtrow"><input type="datetime-local" class="pfs-at" value="'+esc(pfLocalDT(sy.checkedAt||""))+'"><button type="button" class="linkbtn" data-act="pfSysNow" data-id="'+esc(it.id)+'">今の時刻を入れる</button></span></label>'
       +'<label>確認できた範囲<textarea class="pfs-scope" rows="3" placeholder="例：本番画面でv14を確認／19時の実送信は未確認">'+esc(sy.scope)+'</textarea></label>'
       +'<label>根拠リンク（1行に1つ）<textarea class="pfs-ev" rows="2" placeholder="https://…">'+esc(sy.evidence.join("\n"))+'</textarea></label>'
       +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfSysSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfSysCancel">やめる</button></div></div>';
@@ -3140,6 +3140,7 @@ document.addEventListener("click", async e=>{
     case "pfSysOpen": S.pfSysEdit=el.dataset.id; S.pfNowEdit=null; pfRender(); break;
     case "pfSysCancel": S.pfSysEdit=null; pfRender(); break;
     case "pfSysSave": pfSysSave(el.dataset.id); break;
+    case "pfSysNow": { const b=pfFormBox("pfsysform",el.dataset.id); if(b){ const d=new Date(); b.querySelector(".pfs-at").value=d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); } break; }
     case "fcDone": fcDone(el.dataset.id); break;
     case "fcCopy": fcCopy(); break;
     case "pfHandOpen": S.pfHand=el.dataset.id; pfRender(); break;
