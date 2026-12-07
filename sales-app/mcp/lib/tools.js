@@ -99,7 +99,7 @@ const TOOLS = [
   },
   {
     name: 'activity_stats',
-    description: '定量（チームの行動量）：架電・通電・通電率・セミナー集客（申込日）・セミナー参加・商談アポ獲得（アポ獲得日）・商談日の件数を、日別・週別（月曜はじまり）・月別で返す。担当者別の内訳つき。',
+    description: '定量（チームの行動量）：架電・通電・通電率・セミナー集客（申込日）・セミナー参加・商談アポ獲得（活動入力の「商談」）の件数を、日別・週別（月曜はじまり）・月別で返す。担当者別の内訳つき。',
     inputSchema: { type: 'object', properties: {
       unit: { type: 'string', enum: ['day', 'week', 'month'], description: '日別・週別・月別（既定 week）' },
       periods: { type: 'number', description: 'さかのぼる数（既定：日14・週8・月6）' },
@@ -115,12 +115,12 @@ const TOOLS = [
         const ds = [...days].filter(d => keyOf(d) === key);
         const t = [0, 1, 2].map(i => sum(ds.map(d => sum(Object.values(D.act[d] || {}).map(v => v[i])))));
         const per = {};
-        ds.forEach(d => { Object.entries(D.act[d] || {}).forEach(([p, v]) => { const x = per[p] = per[p] || { 架電: 0, 通電: 0, 集客: 0, 商談アポ: 0 }; x.架電 += v[0]; x.通電 += v[1]; x.集客 += v[2]; });
-          Object.entries(D.apo[d] || {}).forEach(([p, c]) => { const x = per[p] = per[p] || { 架電: 0, 通電: 0, 集客: 0, 商談アポ: 0 }; x.商談アポ += c; }); });
+        ds.forEach(d => { Object.entries(D.act[d] || {}).forEach(([p, v]) => { const x = per[p] = per[p] || { 架電: 0, 通電: 0, 集客: 0, 商談アポ: 0 }; x.架電 += v[0] || 0; x.通電 += v[1] || 0; x.集客 += v[2] || 0; x.商談アポ += v[4] || 0; }); });
+        const apo = sum(ds.map(d => sum(Object.values(D.act[d] || {}).map(v => v[4] || 0))));
         return { 期間: unit === 'week' ? key + '〜' + addDays(key, 6) : key, 架電: t[0], 通電: t[1], 通電率: pct(t[1], t[0]), セミナー集客: sum(ds.map(d => sum(Object.values(D.daily[d] || {})))),
-          セミナー参加: sum(D.seminars.filter(s => ds.includes(s.at.slice(0, 10))).map(s => s.attend)), 商談アポ獲得: sum(ds.map(d => sum(Object.values(D.apo[d] || {})))), 商談日: sum(ds.map(d => D.mdays[d] || 0)), 担当者別: per };
+          セミナー参加: sum(D.seminars.filter(s => ds.includes(s.at.slice(0, 10))).map(s => s.attend)), 商談アポ獲得: apo, 担当者別: per };
       });
-      return { 単位: { day: '日別', week: '週別（月曜はじまり）', month: '月別' }[unit], 今日: D.today, 出どころ: '架電・通電・集客は「活動入力」、セミナー集客は申込日、参加は開催日、商談アポは「アポ獲得日」、商談日は「商談獲得日」', 期間ごと: rows };
+      return { 単位: { day: '日別', week: '週別（月曜はじまり）', month: '月別' }[unit], 今日: D.today, 出どころ: '架電・通電・商談アポ獲得は「活動入力」（商談アポ＝G列「商談」）、セミナー集客は申込フォームの申込日、参加は開催日', 期間ごと: rows };
     },
   },
   {

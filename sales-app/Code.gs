@@ -85,6 +85,11 @@ function api(req) {
     case 'auto':     PropertiesService.getUserProperties().setProperty('autoAdopt', req.on ? '1' : ''); return {ok: true};
     case 'learnStyle': return learnStyle_(email);
     case 'sync':     return syncMine_(email, !!req.force);
+    case 'thanksDone': {   // お礼メールを Gmail などで送った場合に「送信済み」にする
+      const t = table_(SH.deals); checkRow_(t, Number(req.row), req.company, '社名');
+      logAdd_('mail', Number(req.row), req.company, 'お礼メール（ボードの外で送信）', '', email, '', { kind: 'thanks', manual: true, title: 'お礼メールを送信済みにした', src: 'ボード' });
+      return { ok: true };
+    }
     case 'inbox':    return inboxAct_(email, req);
     default: throw new Error('unknown_op');
   }
@@ -261,12 +266,12 @@ function load_(email) {
   out.seminars = Object.keys(agg).sort().map(k => agg[k]);
   out.daily = daily; out.mdays = mdays; out.apo = apo; out.fails = fails; out.follow = follow; out.maekaku = maekaku;
   // 活動入力
-  const act = table_(SH.act, '日付'), am = {};
+  const act = table_(SH.act, '日付'), am = {}, docCol = Object.keys(act.col).find(k => /^AIバード資料送付/.test(k)) || 'AIバード資料送付数';
   act.v.slice(act.head + 1).forEach(r => {
     const d = isoOf_(act.get(r, '日付')), who = staff_(act.get(r, '担当者'));
     if (!d || !who) return;
     const n = k => Number(String(act.get(r, k)).replace(/[^\d]/g, '')) || 0;
-    const v = [n('架電数'), n('通電数'), n('セミナー集客数'), n('AIバード資料送付数')];
+    const v = [n('架電数'), n('通電数'), n('セミナー集客数'), n(docCol), n('商談')];   // 商談＝その日の商談アポ獲得数（G列）
     if (v.some(Boolean)) (am[d] = am[d] || {})[who] = v;
   });
   out.act = am;
@@ -408,7 +413,9 @@ function activity_(email, req) {
     if (!row) throw new Error('活動入力に今日（' + today + '）の ' + me.name + ' さんの行がありません');
     const v = k => Math.max(0, Math.floor(Number(req[k]) || 0));
     setCell_(t, row, '架電数', v('calls')); setCell_(t, row, '通電数', v('conn')); setCell_(t, row, 'セミナー集客数', v('shu'));
-    if ('AIバード資料送付数' in t.col) setCell_(t, row, 'AIバード資料送付数', v('docs'));
+    const docCol = Object.keys(t.col).find(k => /^AIバード資料送付/.test(k));
+    if (docCol && req.docs !== undefined) setCell_(t, row, docCol, v('docs'));
+    if ('商談' in t.col && req.meet !== undefined) setCell_(t, row, '商談', v('meet'));
     return { ok: true };
   });
 }

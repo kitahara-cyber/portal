@@ -182,10 +182,10 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 function dueHtml(d) { const s = dueState(d); if (s === 'over') return `<span class="red">${md(d.due)} 期限切れ</span>`; if (s === 'today') return '<span class="amber">今日</span>'; if (s === 'none') return '<span class="small">期限なし</span>'; return `<span>${md(d.due)}</span>`; }
 let toastTimer;
 function toast(msg, stay) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); if (!stay) toastTimer = setTimeout(() => t.classList.remove('show'), 3600); }
-function actOn(d) { const a = DATA.act[d] || {}; const t = [0, 0, 0, 0]; Object.values(a).forEach(v => v.forEach((x, i) => t[i] += x)); return t; }
+function actOn(d) { const a = DATA.act[d] || {}; const t = [0, 0, 0, 0, 0]; Object.values(a).forEach(v => v.forEach((x, i) => t[i] += x || 0)); return t; }
 const appsOn = d => sum(Object.values(DATA.daily[d] || {}));
 const attendOn = d => sum(DATA.seminars.filter(s => s.at.slice(0, 10) === d).map(s => s.attend));
-const apoOn = d => sum(Object.values(DATA.apo[d] || {}));
+const apoOn = d => actOn(d)[4];   // 商談アポ獲得＝「活動入力」の G列「商談」
 
 // ───── 画面 ─────
 function nav() {
@@ -290,7 +290,8 @@ function viewToday() {
       <button type="button" class="btn p" style="align-self:flex-end" data-act="savena" data-id="${d.id}">保存</button></div>`).join('') || '<div class="empty">未記入の案件はありません。</div>';
   const thanksRows = thanks.map(d => `<div class="row"><div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button>
       <div class="small">${md(d.date)} の商談 ・ 議事録あり ・ 送信前</div></div>
-      <button type="button" class="btn p" data-act="mail-new" data-kind="thanks" data-id="${d.id}">下書きを作って確認</button></div>`).join('') || '<div class="empty">送信前のお礼メールはありません。</div>';
+      <button type="button" class="btn p" data-act="mail-new" data-kind="thanks" data-id="${d.id}">下書きを作って確認</button>
+      <button type="button" class="btn" data-act="thanks-done" data-id="${d.id}" title="Gmail などで送ったとき">送信済み</button></div>`).join('') || '<div class="empty">送信前のお礼メールはありません。</div>';
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">${md(TODAY)}（${wd(TODAY)}） ・ ${esc(who() || '全員')}</div><h1>今日やること</h1></div>
       <div class="tools"><button type="button" class="btn p" data-act="nav" data-v="teiryo">今日の数字を入れる</button></div></div>
@@ -310,26 +311,28 @@ function viewToday() {
   </div>`;
 }
 
+const ownerOk = d => S.ownerFilter === 'me' ? mineOf(d) : S.ownerFilter === 'all' ? true : d.owner === S.ownerFilter;
+// 各ヨミの中は次回アクション日の新しい順（降順）。日付のないものは下
+const byDueDesc = (a, b) => (b.due || '') < (a.due || '') ? -1 : (b.due || '') > (a.due || '') ? 1 : (a.company < b.company ? -1 : 1);
 function viewBoard() {
-  let ds = DATA.deals.filter(isOpen);
-  if (S.ownerFilter === 'me') ds = ds.filter(mineOf);
+  let ds = DATA.deals.filter(isOpen).filter(ownerOk);
   if (S.onlyOverdue) ds = ds.filter(d => dueState(d) === 'over');
   if (S.onlyBlank) ds = ds.filter(d => dueState(d) === 'blank');
-  const scope = S.ownerFilter === 'me' ? DATA.deals.filter(mineOf) : DATA.deals;
+  const scope = DATA.deals.filter(ownerOk);
   const card = d => {
     const b = dueState(d) === 'blank';
     return `<button type="button" class="card ${b ? 'blank' : ''}" draggable="true" data-drag="${d.id}" data-act="open" data-id="${d.id}">
       <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(d.company)}</b>${COLS[3].ranks.includes(d.rank) ? `<span class="tag">${esc(d.yomi)}</span>` : ''}</div>
       <div class="na ${b ? 'amber' : ''}">${b ? '次回アクション未記入' : esc(d.na)}</div>
-      <div class="meta"><span>${b ? `商談日 ${md(d.date) || '不明'}` : dueHtml(d)}</span><span>${esc(d.product)}${d.amount ? ' ・ ' + esc(d.amount) : ''}${S.ownerFilter === 'all' ? ' ・ ' + esc(d.owner) : ''}</span></div></button>`;
+      <div class="meta"><span>${b ? `商談日 ${md(d.date) || '不明'}` : dueHtml(d)}</span><span>${esc(d.product)}${d.amount ? ' ・ ' + esc(d.amount) : ''}${S.ownerFilter !== 'me' ? ' ・ ' + esc(d.owner) : ''}</span></div></button>`;
   };
-  const col = c => { const list = ds.filter(d => c.ranks.includes(d.rank)); return `<section class="col col${c.key}" data-drop="${c.key}" aria-label="${c.label}">
+  const col = c => { const list = ds.filter(d => c.ranks.includes(d.rank)).sort(byDueDesc); return `<section class="col col${c.key}" data-drop="${c.key}" aria-label="${c.label}">
       <div class="col-h">${rk(c.ranks[0], c.key === 'other' ? '他' : c.key)}<h2>${c.label}</h2><span class="small" style="margin-left:auto">${list.length}件</span></div>
       ${list.map(card).join('') || '<div class="small" style="padding:8px 4px">該当なし</div>'}</section>`; };
   return `<div class="wrap" style="max-width:none">
     <div class="head"><div><div class="eyebrow">スプシ「商談議事録」と同期</div><h1>見込みボード</h1></div>
       <div class="tools">
-        <label class="small" style="display:flex;align-items:center;gap:6px">担当<select data-chg="owner"><option value="me" ${S.ownerFilter === 'me' ? 'selected' : ''}>自分</option><option value="all" ${S.ownerFilter === 'all' ? 'selected' : ''}>全員</option></select></label>
+        <label class="small" style="display:flex;align-items:center;gap:6px">担当<select data-chg="owner"><option value="me" ${S.ownerFilter === 'me' ? 'selected' : ''}>自分${who() ? '（' + esc(who()) + '）' : ''}</option><option value="all" ${S.ownerFilter === 'all' ? 'selected' : ''}>全員</option>${staffNames().concat(DATA.deals.some(d => d.owner === '未設定') ? ['未設定'] : []).map(n => `<option value="${esc(n)}" ${S.ownerFilter === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
         <button type="button" class="btn ${S.onlyOverdue ? 'on' : ''}" data-act="f-over" aria-pressed="${S.onlyOverdue}">期限切れだけ</button>
         <button type="button" class="btn ${S.onlyBlank ? 'on' : ''}" data-act="f-blank" aria-pressed="${S.onlyBlank}">未記入だけ</button>
       </div></div>
@@ -343,7 +346,7 @@ function viewDetail() {
   if (!d) { S.view = 'board'; return viewBoard(); }
   const st = dueState(d);
   const thanksBox = d.thanks === 'sent' ? '<p class="small" style="margin:0">送信済み</p>'
-    : `<div class="na">${d.minutes ? '議事録からお礼メールの下書きを作れます。' : '議事録が入ると、議事録からお礼メールを作れます。'}</div><div class="tools" style="margin-top:10px"><button type="button" class="btn ${d.thanks === 'draft' ? 'p' : ''}" data-act="mail-new" data-kind="thanks" data-id="${d.id}">お礼メールを作る</button></div>`;
+    : `<div class="na">${d.minutes ? '議事録からお礼メールの下書きを作れます。' : '議事録が入ると、議事録からお礼メールを作れます。'}</div><div class="tools" style="margin-top:10px"><button type="button" class="btn ${d.thanks === 'draft' ? 'p' : ''}" data-act="mail-new" data-kind="thanks" data-id="${d.id}">お礼メールを作る</button><button type="button" class="btn" data-act="thanks-done" data-id="${d.id}" title="Gmail などで送ったとき">送信済みにする</button></div>`;
   return `<div class="wrap">
     <button type="button" class="link" style="font-weight:400;font-size:13px" data-act="back">← 戻る</button>
     <div class="head" style="align-items:center;justify-content:flex-start">
@@ -391,21 +394,21 @@ const monOf = d => addDays(d, -((new Date(d + 'T00:00:00').getDay() + 6) % 7));
 const weekDays = mon => Array.from({ length: 7 }, (_, i) => addDays(mon, i));
 function weekTotals(days) {
   const a = [0, 1, 2].map(i => sum(days.map(d => actOn(d)[i])));
-  return { call: a[0], conn: a[1], shu: a[2], apps: sum(days.map(appsOn)), attend: sum(days.map(attendOn)), apo: sum(days.map(apoOn)), meet: sum(days.map(d => DATA.mdays[d] || 0)) };
+  return { call: a[0], conn: a[1], shu: a[2], apps: sum(days.map(appsOn)), attend: sum(days.map(attendOn)), apo: sum(days.map(apoOn)) };
 }
-const tRow = (label, t, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="n">${t.call || '—'}</td><td class="n">${t.conn || '—'}</td><td class="n">${t.call ? pct(t.conn, t.call) : '—'}</td><td class="n">${t.apps}</td><td class="n">${t.attend}</td><td class="n">${t.apo}</td><td class="n">${t.meet}</td></tr>`;
+const tRow = (label, t, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="n">${t.call || '—'}</td><td class="n">${t.conn || '—'}</td><td class="n">${t.call ? pct(t.conn, t.call) : '—'}</td><td class="n">${t.apps}</td><td class="n">${t.attend}</td><td class="n">${t.apo}</td></tr>`;
 function viewTeiryo() {
   const off = S.week || 0, thisMon = monOf(TODAY), mon = addDays(thisMon, -7 * off), week = weekDays(mon), sun = week[6];
   const label = off === 0 ? '今週' : off === 1 ? '先週' : `${off}週前`;
-  const rows = week.map(d => d > TODAY ? `<tr class="small"><td>${md(d)}（${wd(d)}）</td><td class="n" colspan="7">—</td></tr>` : tRow(`${md(d)}（${wd(d)}）`, weekTotals([d]), d === TODAY ? 'today' : '')).join('')
+  const rows = week.map(d => d > TODAY ? `<tr class="small"><td>${md(d)}（${wd(d)}）</td><td class="n" colspan="6">—</td></tr>` : tRow(`${md(d)}（${wd(d)}）`, weekTotals([d]), d === TODAY ? 'today' : '')).join('')
     + tRow('<b>週の合計</b>', weekTotals(week.filter(d => d <= TODAY)), 'total');
   const weeks = Array.from({ length: 8 }, (_, i) => addDays(thisMon, -7 * i));
   const wrows = weeks.map((m, i) => tRow(`<button type="button" class="link" data-act="week" data-w="${i}">${md(m)}〜${md(addDays(m, 6))}</button>${i === 0 ? '（今週）' : ''}`, weekTotals(weekDays(m).filter(d => d <= TODAY)), i === off ? 'today' : '')).join('');
   const wsum = i => sum(week.map(d => actOn(d)[i]));
   const people = Array.from(new Set([].concat(DATA.members, ...week.map(d => Object.keys(DATA.act[d] || {}))))).filter(Boolean);
-  const prow = people.map(p => { const t = [0, 0, 0, 0]; week.forEach(d => ((DATA.act[d] || {})[p] || [0, 0, 0, 0]).forEach((x, i) => t[i] += x));
-    return `<tr><td>${esc(p)}</td><td class="n">${t[0]}</td><td class="n">${t[1]}</td><td class="n">${pct(t[1], t[0])}</td><td class="n">${t[2]}</td><td class="n">${sum(week.map(d => (DATA.daily[d] || {})[p] || 0))}</td><td class="n">${sum(week.map(d => (DATA.apo[d] || {})[p] || 0))}</td></tr>`; }).join('');
-  const mine = (DATA.act[TODAY] || {})[who()] || [0, 0, 0, 0];
+  const prow = people.map(p => { const t = [0, 0, 0, 0, 0]; week.forEach(d => ((DATA.act[d] || {})[p] || []).forEach((x, i) => t[i] += x || 0));
+    return `<tr><td>${esc(p)}</td><td class="n">${t[0]}</td><td class="n">${t[1]}</td><td class="n">${pct(t[1], t[0])}</td><td class="n">${t[2]}</td><td class="n">${sum(week.map(d => (DATA.daily[d] || {})[p] || 0))}</td><td class="n">${t[4]}</td></tr>`; }).join('');
+  const mine = ((DATA.act[TODAY] || {})[who()] || []).concat([0, 0, 0, 0, 0]).slice(0, 5);
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">チームで記入 ・ その日に何件取れたか</div><h1>定量（週別・チーム）</h1></div>
       <button type="button" class="btn p" data-act="report">日報用にコピー</button></div>
@@ -420,13 +423,13 @@ function viewTeiryo() {
     ${who() ? `<section class="box"><h2>今日の数字（${esc(who())}）</h2>
       <div class="tools" style="align-items:flex-end">
         <label class="field">架電数<input type="number" min="0" id="t-call" value="${mine[0]}"></label><label class="field">通電数<input type="number" min="0" id="t-conn" value="${mine[1]}"></label>
-        <label class="field">セミナー集客数<input type="number" min="0" id="t-shu" value="${mine[2]}"></label><label class="field">資料送付数<input type="number" min="0" id="t-doc" value="${mine[3]}"></label>
+        <label class="field">セミナー集客数<input type="number" min="0" id="t-shu" value="${mine[2]}"></label><label class="field">商談アポ獲得数<input type="number" min="0" id="t-meet" value="${mine[4]}"></label><label class="field">資料送付数<input type="number" min="0" id="t-doc" value="${mine[3]}"></label>
         <button type="button" class="btn p" data-act="t-save">保存</button>
-      </div><div class="small" style="margin-top:8px">スプシ「活動入力」の今日の${esc(who())}さんの行に入ります。商談アポはスプシ（セミナー申込フォーム）の「アポ獲得日」から数えます。</div></section>` : '<p class="small" style="margin:0">今日の数字を入れるときは、左の「表示する人」でメンバーを選んでください。</p>'}
-    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>日別（チーム合計・${label}）</h2><p>架電・通電は「活動入力」、セミナー集客は申込フォームの申込日、参加は開催日、商談アポ獲得は「アポ獲得日」、商談日は「商談獲得日」から数えています。</p></div>
-      <div class="scroll"><table><thead><tr><th>日付</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th><th class="n">商談日</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+      </div><div class="small" style="margin-top:8px">スプシ「活動入力」の今日の${esc(who())}さんの行に入ります。商談アポ獲得数は G列「商談」に入ります。</div></section>` : '<p class="small" style="margin:0">今日の数字を入れるときは、左の「表示する人」でメンバーを選んでください。</p>'}
+    <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>日別（チーム合計・${label}）</h2><p>架電・通電は「活動入力」、セミナー集客は申込フォームの申込日、参加は開催日、商談アポ獲得は「活動入力」の G列「商談」から数えています。</p></div>
+      <div class="scroll"><table><thead><tr><th>日付</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th></tr></thead><tbody>${rows}</tbody></table></div></section>
     <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>週別（チーム合計・直近8週）</h2><p>月曜〜日曜で区切っています。週を押すと、上の表がその週になります。</p></div>
-      <div class="scroll"><table><thead><tr><th>週</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th><th class="n">商談日</th></tr></thead><tbody>${wrows}</tbody></table></div></section>
+      <div class="scroll"><table><thead><tr><th>週</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">セミナー集客</th><th class="n">セミナー参加</th><th class="n">商談アポ獲得</th></tr></thead><tbody>${wrows}</tbody></table></div></section>
     <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>担当者別（${label}）</h2></div>
       <div class="scroll"><table><thead><tr><th>担当</th><th class="n">架電</th><th class="n">通電</th><th class="n">通電率</th><th class="n">集客（活動入力）</th><th class="n">申込（紹介元）</th><th class="n">商談アポ獲得</th></tr></thead><tbody>${prow}</tbody></table></div></section>
   </div>`;
@@ -629,7 +632,7 @@ document.addEventListener('click', e => {
       S.mail = null; render();
       act(req, r => r && r.bounce ? 'アドレスエラー：宛先の形が正しくないため送れませんでした。Slack に通知しました' : `${dd.company} にメールを送りました`); return;
     }
-    case 't-save': act({ op: 'activity', as: who(), calls: $('t-call').value, conn: $('t-conn').value, shu: $('t-shu').value, docs: $('t-doc').value }, '保存しました。スプシ「活動入力」にも入りました'); return;
+    case 't-save': act({ op: 'activity', as: who(), calls: $('t-call').value, conn: $('t-conn').value, shu: $('t-shu').value, meet: $('t-meet').value, docs: $('t-doc').value }, '保存しました。スプシ「活動入力」にも入りました'); return;
     case 'report': { const x = actOn(TODAY);
       S.copy = `【${md(TODAY)}（${wd(TODAY)}） セルコン 日報の数字】\n架電：${x[0]}件\n通電：${x[1]}件（通電率 ${x[0] ? pct(x[1], x[0]) : '—'}）\nセミナー集客：${appsOn(TODAY)}件\nセミナー参加：${attendOn(TODAY)}名\n商談アポ獲得：${apoOn(TODAY)}件\n資料送付：${x[3]}件`; break; }
     case 'copy-bg': case 'copy-close': S.copy = null; break;
@@ -639,6 +642,7 @@ document.addEventListener('click', e => {
     case 'semunit': S.semUnit = t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
     case 'sync': syncNow(true); return;
+    case 'thanks-done': act({ op: 'thanksDone', row: d.id, company: d.company }, `${d.company} のお礼メールを送信済みにしました`); return;
     case 'mcp-copy': { const el = $('mcp-url'); el.select(); try { navigator.clipboard.writeText(MCP_URL).then(() => toast('URL をコピーしました'), () => { document.execCommand('copy'); toast('URL をコピーしました'); }); } catch (_) { document.execCommand('copy'); toast('URL をコピーしました'); } return; }
     case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
     case 'in-next': act({ op: 'inbox', id: t.dataset.n, action: 'next' }, '次回アクションを「返信に対応」（今日）にしました。スプシにも入りました'); return;
