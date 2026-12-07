@@ -45,7 +45,7 @@ CSタスクボードの「プロジェクト進捗」で、北原さんのシス
 
 WU Base（https://main.d2kozbxbj6xtpk.amplifyapp.com/tasks）も進み具合を見る場所。
 WU Base のコネクタ（Claude連携 `https://main.d2kozbxbj6xtpk.amplifyapp.com/api/mcp`）がこの実行で使えるときだけ、北原さんが「人に頼んだ」タスクを読む（読むだけ。状態の変更・コメント・新規作成はしない）。
-プロダクト／タイトルでカードに振り分ける：企業リスト出力 → listtool、交流会AI → tsunagaru、議事録アプリ → minutesai（ほかは、はっきり当てはまるときだけ）。
+プロダクト／タイトルでカードに振り分ける：企業リスト出力 → listtool、交流会AI → tsunagaru（つながる会と交流会AIは同じプロジェクト）、議事録アプリ → minutesai（ほかは、はっきり当てはまるときだけ）。
 カードごとに `pflog/kitahara/<カードid>-wubase-<YYYYMMDDHHmm>` を1行追加：
 `{"item":"<id>","text":"【WU Base】<プロダクト>：<誰が何件対応中、北原の確認待ち何件（超過があれば）>","at":"<今>","title":"WU Base タスク（<日時>時点）","url":"https://main.d2kozbxbj6xtpk.amplifyapp.com/tasks","source":"WU Base","wu":{"doing":n,"waitMe":n,"todo":n,"overdue":n,"ball":"<誰ボール>"}}`
 件数が前回と同じなら追加しない。コネクタが使えないときは飛ばす（報告にそう書く）。
