@@ -417,6 +417,9 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfnowh{display:flex;align-items:center;gap:8px;font-size:12.5px}.pfnowh b{font-size:12.5px}
 .pfnowdl{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:3px 8px;margin:4px 0 0;font-size:12.5px;line-height:1.5}.pfnowdl dt{color:var(--mute);font-weight:700}.pfnowdl dd{margin:0;overflow-wrap:anywhere}
 .pfna{color:var(--mute);opacity:.7}.pfblk{color:var(--danger);font-weight:700}.pfod{color:var(--danger);font-weight:700}
+.pfsum{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink);min-width:0}.pfsum:hover{border-color:var(--pfc,var(--accent))}
+.pfsl-k{flex:none;font-weight:700;font-size:11.5px;color:var(--mute)}.pfsl-k.danger{color:var(--danger)}.pfsl-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfsl-d{flex:none;font-size:11.5px;color:var(--mute)}.pfsl-d.danger{color:var(--danger);font-weight:700}.pfsl-x{flex:none;font-size:11.5px;color:var(--accent)}
+.pfbody{display:flex;flex-direction:column;gap:inherit}.pfbody[hidden]{display:none}
 .pfsysline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;border-top:1px dashed var(--line);padding-top:6px}.pfsysscope{color:var(--ink);overflow-wrap:anywhere}.pfev{font-size:11.5px}.pfnowfoot{display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap}.pfnowfoot .linkbtn{white-space:nowrap;font-size:11px}.pfnowdl dt{white-space:nowrap}
 .pfsyschip{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 9px;border:1px solid currentColor}.pfsyschip.ok{color:var(--ok);background:var(--ok-bg)}.pfsyschip.info{color:var(--accent);background:var(--accent-bg)}.pfsyschip.warn{color:var(--warn);background:var(--warn-bg)}.pfsyschip.danger{color:var(--danger);background:var(--danger-bg)}.pfsyschip.mute{color:var(--mute);background:var(--muted-bg)}
 .pfnowform,.pfsysform{display:flex;flex-direction:column;gap:6px}.pfnowform label,.pfsysform label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);font-weight:700}
@@ -2157,8 +2160,9 @@ function pfNote(it,wk,ctx){
   const last=memos[0], lastDay=last?pfDay(last.at):"";
   const stg=cur<0?5:(steps.length>1?Math.round(cur/(steps.length-1)*4):0);
   let c='<article class="pfcard pfnote pfs'+stg+(it.unused?' pfunused':'')+(it.handedTo?' pfhanded':'')+'"'+(ctx.own&&!editing?' draggable="true" data-drag="pf:'+esc(it.id)+'"':'')+'><header><h3>'+esc(it.name)+'</h3><span class="spacer"></span><span class="pfstage">'+(it.unused?'今使ってない':it.handedTo?'🤝 '+esc(nm(it.handedTo))+'さんへ引継ぎ済み':(cur<0?'完了':esc(steps[cur].name)+'中'))+'</span><span class="pfpct">'+pct+'%</span></header>';
-  if(PF_BETA) c+=pfStatusBox(it,ctx,editing,memos);
+  const pfOpenNow=PF_BETA && (editing || S.pfNowEdit===it.id || S.pfSysEdit===it.id || S.pfHand===it.id || S.pfLinkAdd===it.id || S.pfUpBusy===it.id || !!(S.pfCardOpen&&S.pfCardOpen[it.id]));
   c+='<div class="pfsteps" role="list" aria-label="段階">'+steps.map((st,i)=>'<button type="button" role="listitem" class="pfstep'+(st.done?' done':'')+(i===cur?' cur':'')+'"'+(ctx.own?' data-act="pfStep" data-id="'+esc(it.id)+'" data-i="'+i+'"':' disabled')+' title="'+esc(st.name)+(st.done?'（済み）':'')+'"><i></i><span>'+esc(st.name)+'</span></button>').join("")+'</div>';
+  if(PF_BETA) c+=pfSummaryLine(it,ctx,memos,pfOpenNow)+'<div class="pfbody"'+(pfOpenNow?'':' hidden')+'>'+pfStatusBox(it,ctx,editing,memos);
   c+='<div class="sub">'+(cur<0?'すべての段階が済みました 🎉':'いまの段階：<b>'+esc(steps[cur].name)+'</b>（'+(cur+1)+'/'+steps.length+'）')+(last?'・最後の動き '+esc(pfDay(last.at)):'')+(it.milestone?'・山場 '+esc(fmtDate(it.milestone)):'')+'</div>';
   if(sug && ctx.own) c+='<div class="pfsug">🤖 '+esc(pfDay(sug.at))+'の議事録より：「'+esc(sug.suggestStep)+'」まで進めますか？<span class="spacer"></span><button class="btn small primary" type="button" data-act="pfSugOk" data-id="'+esc(it.id)+'" data-step="'+esc(sug.suggestStep)+'" data-log="'+esc(sug.id)+'">進める</button><button class="btn small" type="button" data-act="pfSugNo" data-log="'+esc(sug.id)+'">まだ</button></div>';
   c+=pfLinks(it,ctx,editing);
@@ -2172,7 +2176,7 @@ function pfNote(it,wk,ctx){
   c+= memos.length ? '<ul class="pflogs">'+show.map(row).join("")+'</ul>'+(rest.length?'<details class="pfdone"><summary>前のメモ '+rest.length+'件</summary><ul class="pflogs">'+rest.map(row).join("")+'</ul></details>':'') : '<div class="sub">まだメモはありません。'+(ctx.own?'1行書くか、議事録から自動で入るのを待ってください。':'')+'</div>';
   if(all.length) c+='<details class="pfdone"><summary>つないだタスク：未完了 '+open.length+(od.length?'・<span style="color:var(--danger)">期限切れ '+od.length+'</span>':'')+'</summary>'+(open.length?'<div class="prows">'+sortTasks(open).slice(0,8).map(projRow).join("")+'</div>':'<div class="sub">未完了はありません</div>')+'</details>';
   c+='<div class="pfact">'+(ctx.own&&!editing?'<button class="btn small" type="button" data-act="pfEdit" data-id="'+esc(it.id)+'">編集</button>':'')+(ctx.own?'<button class="btn small" type="button" data-act="pfNew" data-id="'+esc((it.projects||[]).find(id=>proj(id))||"")+'" data-client="'+esc(it.client||"")+'">＋ タスク</button>':'')+(ctx.own&&!editing&&S.pfHand!==it.id?'<button class="btn small" type="button" data-act="pfHandOpen" data-id="'+esc(it.id)+'">🤝 引継ぎ</button>':'')+(ctx.own&&!editing?'<button class="btn small" type="button" data-act="pfUnused" data-id="'+esc(it.id)+'">'+(it.unused?'▶ また使う':'⏸ 今使ってない')+'</button>':'')+'</div>';
-  return c+'</article>';
+  return c+(PF_BETA?'</div>':'')+'</article>';
 }
 function pfHandText(it,steps,memos,open,od){
   const cur=steps.findIndex(x=>!x.done), L=[];
@@ -2221,9 +2225,21 @@ function pfNowOf(it,memos){
   return auto;
 }
 function pfSysAuto(key,id){ const L=((S.pfSysLog||{})[key]||[]).filter(x=>x.item===id); return L.sort((a,b)=>String(b.checkedAt||b.at||"").localeCompare(String(a.checkedAt||a.at||"")))[0]||null; }
+function pfSysPick(it,ctx){ const man=it.sys&&it.sys.at?it.sys:null, au=pfSysAuto(ctx.key,it.id); return (man&&(!au||String(man.at)>=String(au.at||au.checkedAt)))?{...man,src:"manual"}:(au?{...au,src:"auto"}:null); }
+function pfSummaryLine(it,ctx,memos,open){
+  const n=pfNowOf(it,memos)||{}, sy=pfSysOf({sys:pfSysPick(it,ctx)||{}}), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
+  const od=n.due && n.due<todayStr();
+  let line=n.blocker?'<span class="pfsl-k danger">止まり</span><span class="pfsl-t">'+esc(n.blocker)+'</span>'
+    :(n.ball||n.next)?'<span class="pfsl-k">次</span><span class="pfsl-t">'+(n.ball?esc(n.ball)+'：':'')+esc(n.next||"")+'</span>'
+    :n.situation?'<span class="pfsl-k">いま</span><span class="pfsl-t">'+esc(n.situation)+'</span>'
+    :'<span class="pfsl-t sub">状態のメモはまだありません</span>';
+  return '<button type="button" class="pfsum" data-act="pfToggle" data-id="'+esc(it.id)+'" aria-expanded="'+(open?'true':'false')+'">'
+    +'<span class="pfsyschip '+sc+'">'+esc(sy.state)+'</span>'+line
+    +(n.due?'<span class="pfsl-d'+(od?' danger':'')+'">'+esc(fmtDate(n.due))+'</span>':'')
+    +'<span class="pfsl-x">'+(open?'閉じる ▴':'詳細 ▾')+'</span></button>';
+}
 function pfStatusBox(it,ctx,editing,memos){
-  const n=pfNowOf(it,memos)||{}, man=it.sys&&it.sys.at?it.sys:null, au=pfSysAuto(ctx.key,it.id);
-  const sysRaw=(man&&(!au||String(man.at)>=String(au.at||au.checkedAt)))?{...man,src:"manual"}:(au?{...au,src:"auto"}:null);
+  const n=pfNowOf(it,memos)||{}, sysRaw=pfSysPick(it,ctx);
   const sy=pfSysOf({sys:sysRaw||{}}), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
   const od=n.due && n.due<todayStr();
   let c='<section class="pfnow" aria-label="いまの状態">';
@@ -3155,6 +3171,7 @@ document.addEventListener("click", async e=>{
     case "pfLinkSave": pfLinkSave(el.dataset.id); break;
     case "pfLinkDel": pfLinkDel(el.dataset.id, Number(el.dataset.i)); break;
     case "pfUnused": pfUnused(el.dataset.id); break;
+    case "pfToggle": { S.pfCardOpen=S.pfCardOpen||{}; S.pfCardOpen[el.dataset.id]=!S.pfCardOpen[el.dataset.id]; pfRender(); break; }
     case "pfNowOpen": S.pfNowEdit=el.dataset.id; S.pfSysEdit=null; pfRender(); break;
     case "pfNowCancel": S.pfNowEdit=null; pfRender(); break;
     case "pfNowSave": pfNowSave(el.dataset.id); break;
