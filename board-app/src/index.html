@@ -418,7 +418,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfnowdl{display:grid;grid-template-columns:3.2em minmax(0,1fr);gap:3px 8px;margin:4px 0 0;font-size:12.5px;line-height:1.5}.pfnowdl dt{color:var(--mute);font-weight:700}.pfnowdl dd{margin:0;overflow-wrap:anywhere}
 .pfna{color:var(--mute);opacity:.7}.pfblk{color:var(--danger);font-weight:700}.pfod{color:var(--danger);font-weight:700}
 .pfsum{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:6px 8px;font:inherit;font-size:12.5px;cursor:pointer;color:var(--ink);min-width:0}.pfsum:hover{border-color:var(--pfc,var(--accent))}
-.pfsr{display:flex;align-items:center;gap:6px;min-width:0}.pfstopchip{flex:none;font-size:11px;font-weight:700;color:#fff;background:var(--danger);border-radius:999px;padding:0 7px}.pfsl-t.danger{color:var(--danger)}.pfbug{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfbug.ok{color:var(--ok);background:var(--ok-bg)}.pfbug.danger{color:var(--danger);background:var(--danger-bg)}.pfbug.mute{color:var(--mute);background:var(--muted-bg)}
+.pfsr{display:flex;align-items:center;gap:6px;min-width:0}.pfstopchip{flex:none;font-size:11px;font-weight:700;color:#fff;background:var(--danger);border-radius:999px;padding:0 7px}.pfsl-t.danger{color:var(--danger)}.pfsl-t b.danger{color:var(--danger)}.pfsl-t b.pfwarn{color:var(--warn)}.pfbug{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfbug.ok{color:var(--ok);background:var(--ok-bg)}.pfbug.danger{color:var(--danger);background:var(--danger-bg)}.pfbug.mute{color:var(--mute);background:var(--muted-bg)}
 .pfsl-k{flex:none;width:6.2em;font-weight:700;font-size:11.5px;color:var(--mute)}.pfsl-k.danger{color:var(--danger)}.pfsl-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pfsl-d{flex:none;font-size:11.5px;color:var(--mute)}.pfsl-d.danger{color:var(--danger);font-weight:700}.pfsl-x{flex:none;font-size:11.5px;color:var(--accent)}
 .pfbody{display:flex;flex-direction:column;gap:inherit}.pfbody[hidden]{display:none}
 .pfsysline{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;border-top:1px dashed var(--line);padding-top:6px}.pfsysscope{color:var(--ink);overflow-wrap:anywhere}.pfev{font-size:11.5px}.pfnowfoot{display:flex;align-items:center;gap:8px;font-size:11px;flex-wrap:wrap}.pfnowfoot .linkbtn{white-space:nowrap;font-size:11px}.pfnowdl dt{white-space:nowrap}
@@ -2233,8 +2233,10 @@ function pfBugHtml(bg){
   if(bg.state==="なし") return '<span class="pfbug ok" title="'+esc(bg.note||"")+'">🐞 バグ：なし</span>';
   return '<span class="pfbug danger" title="'+esc(bg.note||"")+'">🐞 バグ：'+esc(bg.count?bg.count+"件":"あり")+(bg.note?'（'+esc(bg.note)+'）':'')+'</span>';
 }
+function pfWuOf(it,ctx){ return ((S.pfLogs||{})[ctx.key]||[]).filter(x=>x.item===it.id && x.wu).sort((a,b)=>String(b.at||"").localeCompare(String(a.at||"")))[0]||null; }
 function pfSummaryLine(it,ctx,memos,open){
-  const n=pfNowOf(it,memos)||{}, raw=pfSysPick(it,ctx), sy=pfSysOf({sys:raw||{}}), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
+  const wl=pfWuOf(it,ctx), wu=wl&&wl.wu;
+  const n0=pfNowOf(it,memos)||{}, n={...n0, ball:n0.ball||(wu&&wu.ball)||""}, raw=pfSysPick(it,ctx), sy=pfSysOf({sys:raw||{}}), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
   const od=n.due && n.due<todayStr();
   const doing=n.situation||n.next||"";
   let h='<button type="button" class="pfsum" data-act="pfToggle" data-id="'+esc(it.id)+'" aria-expanded="'+(open?'true':'false')+'">';
@@ -2243,6 +2245,7 @@ function pfSummaryLine(it,ctx,memos,open){
     +(n.due?'<span class="pfsl-d'+(od?' danger':'')+'">'+esc(fmtDate(n.due))+(od?' 期限切れ':'')+'</span>':'')
     +'<span class="pfsl-x">'+(open?'閉じる ▴':'詳細 ▾')+'</span></span>';
   h+='<span class="pfsr"><span class="pfsl-k">🔧 いま</span><span class="pfsl-t">'+(doing?esc(doing):'<span class="sub">メモに「現状：〜」を書くと出ます</span>')+'</span></span>';
+  if(wu) h+='<span class="pfsr"><span class="pfsl-k">📋 WU Base</span><span class="pfsl-t">'+[wu.doing?'対応中 '+wu.doing:'', wu.waitMe?'<b class="pfwarn">自分の確認待ち '+wu.waitMe+'</b>':'', wu.todo?'未着手 '+wu.todo:'', wu.overdue?'<b class="danger">期限超過 '+wu.overdue+'</b>':''].filter(Boolean).join('・')+'</span><span class="pfsl-d">'+esc(pfDay(wl.at))+'</span></span>';
   if(n.blocker) h+='<span class="pfsr"><span class="pfsl-k danger">⛔ 止まり</span><span class="pfsl-t danger">'+esc(n.blocker)+'</span></span>';
   if(pfIsSys(it,ctx,raw)) h+='<span class="pfsr"><span class="pfsyschip '+sc+'">'+esc(sy.state)+'</span>'+(sy.checkedAt?'<span class="pfsl-d">'+esc(pfDT(sy.checkedAt))+'</span>':'')+pfBugHtml(raw&&raw.bugs)+'</span>';
   return h+'</button>';
