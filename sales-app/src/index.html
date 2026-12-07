@@ -312,8 +312,8 @@ function viewToday() {
 }
 
 const ownerOk = d => S.ownerFilter === 'me' ? mineOf(d) : S.ownerFilter === 'all' ? true : d.owner === S.ownerFilter;
-// 各ヨミの中は次回アクション日の新しい順（降順）。日付のないものは下
-const byDueDesc = (a, b) => (b.due || '') < (a.due || '') ? -1 : (b.due || '') > (a.due || '') ? 1 : (a.company < b.company ? -1 : 1);
+// 各ヨミの中は次回アクション日の近い順（昇順・期限切れが上）。日付のないものは一番下
+const byDueDesc = (a, b) => !a.due !== !b.due ? (a.due ? -1 : 1) : a.due !== b.due ? (a.due < b.due ? -1 : 1) : (a.company < b.company ? -1 : 1);
 function viewBoard() {
   let ds = DATA.deals.filter(isOpen).filter(ownerOk);
   if (S.onlyOverdue) ds = ds.filter(d => dueState(d) === 'over');
