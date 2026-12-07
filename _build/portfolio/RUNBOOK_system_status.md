@@ -10,6 +10,9 @@ CSタスクボードの「プロジェクト進捗」で、北原さんのシス
 - 1行の形：
   - A列 `pfsys/kitahara/<カードid>-<YYYYMMDDHHmm（確認した時刻・JST）>`
   - B列 JSON `{"item":"<カードid>","state":"稼働中|試験中|要確認|停止中|未確認","checkedAt":"<確認できた最新の時刻 ISO+09:00>","scope":"<確認できた範囲／未確認の範囲を分けて1〜2文>","evidence":["<根拠のURL>"],"source":"<システムログ|Slack|Gmail送信済み|_board_db など>","at":"<今 ISO>","by":"auto"}`
+  - JSON には **バグチェック** も入れる：`"bugs":{"state":"なし|あり|未チェック","count":<件数>,"note":"<どの処理で何のエラーか・いつから。1文>"}`
+    - 見る場所にエラーの記録（ステータス「エラー」「失敗」、Exception、error など）が直近7日にあれば「あり」と件数。同じエラーが続いていればそう書く
+    - 見たがエラーが無ければ「なし」（note に見た範囲を書く）。見る場所にエラーが出ない作りなら「未チェック」
   - C列 今の時刻（ISO）、D列 `auto`
 - 同じ A列の値がすでにあれば、その行は追加しない（重複防止）。
 - ボードは同じカードの行のうち checkedAt がいちばん新しいものを表示する。北原さんが手で記録した稼働状況のほうが新しければ、そちらが優先される。
@@ -37,6 +40,15 @@ CSタスクボードの「プロジェクト進捗」で、北原さんのシス
 | csboard | CSタスクボード | `_board_db` の C列（updatedAt）が当日の行があるか、定期処理の自動行（tasks/auto- など）が当日増えているか | 毎日 |
 
 カードを足すときは、この表に1行足す。
+
+## WU Base（開発依頼のタスク）
+
+WU Base（https://main.d2kozbxbj6xtpk.amplifyapp.com/tasks）も進み具合を見る場所。
+WU Base のコネクタ（Claude連携 `https://main.d2kozbxbj6xtpk.amplifyapp.com/api/mcp`）がこの実行で使えるときだけ、北原さんが「人に頼んだ」タスクを読む（読むだけ。状態の変更・コメント・新規作成はしない）。
+プロダクト／タイトルでカードに振り分ける：企業リスト出力 → listtool、交流会AI → tsunagaru、議事録アプリ → minutesai（ほかは、はっきり当てはまるときだけ）。
+カードごとに `pflog/kitahara/<カードid>-wubase-<YYYYMMDDHHmm>` を1行追加：
+`{"item":"<id>","text":"【WU Base】<プロダクト>：<誰が何件対応中、北原の確認待ち何件（超過があれば）>","at":"<今>","title":"WU Base タスク（<日時>時点）","url":"https://main.d2kozbxbj6xtpk.amplifyapp.com/tasks","source":"WU Base","wu":{"doing":n,"waitMe":n,"todo":n,"overdue":n,"ball":"<誰ボール>"}}`
+件数が前回と同じなら追加しない。コネクタが使えないときは飛ばす（報告にそう書く）。
 
 ## 手順
 
