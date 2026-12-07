@@ -413,6 +413,15 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 .pfhrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px}.pfhandform textarea{font:inherit;font-size:12.5px;line-height:1.55;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);resize:vertical}
 .pfhandform select{font:inherit;font-size:13px;padding:4px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .pfhandover summary{font-weight:700}
+.pfnow{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--surface)}
+.pfnowh{display:flex;align-items:center;gap:8px;font-size:12.5px}.pfnowh b{font-size:12.5px}
+.pfnowdl{display:grid;grid-template-columns:7.2em minmax(0,1fr);gap:3px 8px;margin:4px 0 0;font-size:12.5px;line-height:1.5}.pfnowdl dt{color:var(--mute);font-weight:700}.pfnowdl dd{margin:0;overflow-wrap:anywhere}
+.pfna{color:var(--mute);opacity:.7}.pfblk{color:var(--danger);font-weight:700}.pfod{color:var(--danger);font-weight:700}
+.pfsys{border-top:1px dashed var(--line);padding-top:6px}
+.pfsyschip{font-size:11.5px;font-weight:700;border-radius:999px;padding:1px 9px;border:1px solid currentColor}.pfsyschip.ok{color:var(--ok);background:var(--ok-bg)}.pfsyschip.info{color:var(--accent);background:var(--accent-bg)}.pfsyschip.warn{color:var(--warn);background:var(--warn-bg)}.pfsyschip.danger{color:var(--danger);background:var(--danger-bg)}.pfsyschip.mute{color:var(--mute);background:var(--muted-bg)}
+.pfnowform,.pfsysform{display:flex;flex-direction:column;gap:6px}.pfnowform label,.pfsysform label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--mute);font-weight:700}
+.pfnowform input,.pfnowform textarea,.pfsysform input,.pfsysform textarea,.pfsysform select{font:inherit;font-size:13px;font-weight:400;color:var(--ink);padding:5px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);resize:vertical}
+.pfnote-hint{margin:0;font-size:11.5px;color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:5px 8px;line-height:1.5}.pfnowbtn{display:flex;gap:6px}
 .fccounts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 10px}.fccnt{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:6px 14px;min-width:88px}.fccnt b{display:block;font-size:24px;line-height:1.15;color:var(--accent)}.fccnt span{font-size:12px;color:var(--mute)}.fccnt.fcn-wait b{color:var(--info)}.fccnt.fcn-od b{color:var(--danger)}.fccnt.fcn-ok b{color:var(--ok)}
 .fcstrip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px}.fcday{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:8px 7px;min-height:110px;display:flex;flex-direction:column;gap:5px}.fcday.today{border-color:var(--accent);box-shadow:inset 0 3px 0 var(--accent)}.fcday.off{opacity:.55}
 .fcdh{display:flex;align-items:baseline;gap:6px}.fcdh b{font-size:18px}.fcdh span{font-size:12px;color:var(--mute)}
@@ -460,6 +469,7 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 <script>
 "use strict";
 /* ============ 固定設定 ============ */
+const PF_BETA = !!(window.__GAS && window.__GAS.view==="pfbeta");
 const PAGE_URL = (window.__GAS && window.__GAS.url) || "https://claude.ai/artifact/JNvCVQjjvQus16Za658V8P";
 function taskUrl(id){ return window.__GAS ? PAGE_URL+"?t="+id : PAGE_URL+"#t-"+id; }
 const SHEET_ID = "1GKcj5qfLoaUlhqxEMEicIxhPbCPCyLkUCJkELnK6wkg"; // タスク管理表
@@ -508,7 +518,7 @@ const PCOLORS = ["#1e5aa6","#1d7448","#b8332a","#8f5c00","#5546ad","#0f7b85","#a
 const S = {
   db:null, user:null, mcp:null, uid:null, me:null, roster:DEFAULT_ROSTER,
   tasks:[], allTasks:[], reminds:[], rmScope:"mine", projects:[], loaded:{tasks:false, projects:false}, loadErr:"", slow:false,
-  view:"tasks", scope:"mine", person:"", group:"status", layout:(function(){ try{ const v=window.localStorage.getItem("cs.layout"); return ["focus","tabs","board","list","days","people"].includes(v)?v:"tabs"; }catch(e){ return "tabs"; } })(), colTab:"", q:"", showDone:false, project:"",
+  view:(typeof PF_BETA!=="undefined"&&PF_BETA)?"portfolio":"tasks", scope:"mine", person:"", group:"status", layout:(function(){ try{ const v=window.localStorage.getItem("cs.layout"); return ["focus","tabs","board","list","days","people"].includes(v)?v:"tabs"; }catch(e){ return "tabs"; } })(), colTab:"", q:"", showDone:false, project:"",
   canWrite:null, readOnly:false,
   forms:{state:"idle", list:[], task:[], err:"", at:0},
   openId:null, unsubComments:null, comments:[], minutesCfg:{keywords:["CSMTG"]}, mail:{state:"idle", items:[], err:"", at:0}
@@ -760,7 +770,7 @@ function columns(list){
 
 /* ============ 描画 ============ */
 function render(){
-  if(S.view==="portfolio" && !S.pfForce && (((S.pfEdit||S.pfAdd) && document.querySelector("#main .pfform")) || (S.pfLinkAdd && document.querySelector("#main .pflinkform")) || (S.pfHand && document.querySelector("#main .pfhandform")) || (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pfMemoIn") && document.activeElement.value))) return; // 状況の入力中は描き直さない
+  if(S.view==="portfolio" && !S.pfForce && (((S.pfEdit||S.pfAdd) && document.querySelector("#main .pfform")) || (S.pfLinkAdd && document.querySelector("#main .pflinkform")) || (S.pfHand && document.querySelector("#main .pfhandform")) || (S.pfNowEdit && document.querySelector("#main .pfnowform")) || (S.pfSysEdit && document.querySelector("#main .pfsysform")) || (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pfMemoIn") && document.activeElement.value))) return; // 状況の入力中は描き直さない
   const main=$("#main");
   const sx=main.querySelector(".board")?.scrollLeft||0;
   let html="";
@@ -2145,6 +2155,7 @@ function pfNote(it,wk,ctx){
   const last=memos[0], lastDay=last?pfDay(last.at):"";
   const stg=cur<0?5:(steps.length>1?Math.round(cur/(steps.length-1)*4):0);
   let c='<article class="pfcard pfnote pfs'+stg+(it.unused?' pfunused':'')+(it.handedTo?' pfhanded':'')+'"'+(ctx.own&&!editing?' draggable="true" data-drag="pf:'+esc(it.id)+'"':'')+'><header><h3>'+esc(it.name)+'</h3><span class="spacer"></span><span class="pfstage">'+(it.unused?'今使ってない':it.handedTo?'🤝 '+esc(nm(it.handedTo))+'さんへ引継ぎ済み':(cur<0?'完了':esc(steps[cur].name)+'中'))+'</span><span class="pfpct">'+pct+'%</span></header>';
+  if(PF_BETA) c+=pfStatusBox(it,ctx,editing);
   c+='<div class="pfsteps" role="list" aria-label="段階">'+steps.map((st,i)=>'<button type="button" role="listitem" class="pfstep'+(st.done?' done':'')+(i===cur?' cur':'')+'"'+(ctx.own?' data-act="pfStep" data-id="'+esc(it.id)+'" data-i="'+i+'"':' disabled')+' title="'+esc(st.name)+(st.done?'（済み）':'')+'"><i></i><span>'+esc(st.name)+'</span></button>').join("")+'</div>';
   c+='<div class="sub">'+(cur<0?'すべての段階が済みました 🎉':'いまの段階：<b>'+esc(steps[cur].name)+'</b>（'+(cur+1)+'/'+steps.length+'）')+(last?'・最後の動き '+esc(pfDay(last.at)):'')+(it.milestone?'・山場 '+esc(fmtDate(it.milestone)):'')+'</div>';
   if(sug && ctx.own) c+='<div class="pfsug">🤖 '+esc(pfDay(sug.at))+'の議事録より：「'+esc(sug.suggestStep)+'」まで進めますか？<span class="spacer"></span><button class="btn small primary" type="button" data-act="pfSugOk" data-id="'+esc(it.id)+'" data-step="'+esc(sug.suggestStep)+'" data-log="'+esc(sug.id)+'">進める</button><button class="btn small" type="button" data-act="pfSugNo" data-log="'+esc(sug.id)+'">まだ</button></div>';
@@ -2186,6 +2197,72 @@ async function pfUnused(id){
   const now=nowIso(); f.it.unused=!f.it.unused; f.it.updatedAt=now;
   (f.it.memos=f.it.memos||[]).push({at:now, text:f.it.unused?"⏸ 今使ってないに切り替え":"▶ また使うに切り替え", by:S.me});
   try{ await pfStore(pf); toast(f.it.unused?"「"+f.it.name+"」をグレーにしました":"「"+f.it.name+"」を戻しました"); pfRender(); }catch(e){ writeFail(e); }
+}
+/* ---- プロジェクト進捗：いまの状態／システムの稼働状況（?v=pfbeta で試験表示） ---- */
+const PF_SYS=[["稼働中","ok"],["試験中","info"],["要確認","warn"],["停止中","danger"],["未確認","mute"]];
+function pfSysOf(it){ const s=it.sys||{}; return {state:PF_SYS.some(x=>x[0]===s.state)?s.state:"未確認", checkedAt:s.checkedAt||"", scope:s.scope||"", evidence:Array.isArray(s.evidence)?s.evidence:[], by:s.by||"", at:s.at||""}; }
+function pfDT(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return String(iso); return (d.getMonth()+1)+"/"+d.getDate()+"（"+WD[d.getDay()]+"）"+pad(d.getHours())+":"+pad(d.getMinutes()); }
+function pfLocalDT(iso){ const d=iso?new Date(iso):new Date(); if(isNaN(d)) return ""; return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())+"T"+pad(d.getHours())+":"+pad(d.getMinutes()); }
+function pfStatusBox(it,ctx,editing){
+  const n=it.now||{}, sy=pfSysOf(it), sc=(PF_SYS.find(x=>x[0]===sy.state)||[])[1]||"mute";
+  const v=(x,f)=>x?f(x):'<span class="pfna">未入力</span>';
+  const od=n.due && n.due<todayStr();
+  let c='<section class="pfnow" aria-label="いまの状態">';
+  if(ctx.own && !editing && S.pfNowEdit===it.id){
+    c+='<div class="pfnowform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>いまの状態を更新</b></div>'
+      +'<label>現在の状況<textarea class="pfn-sit" rows="2" placeholder="例：たたき完成。白石さんの確認待ち">'+esc(n.situation||"")+'</textarea></label>'
+      +'<label>止まっている理由<input type="text" class="pfn-blk" value="'+esc(n.blocker||"")+'" placeholder="止まっていなければ空でOK"></label>'
+      +'<label>誰ボール<input type="text" class="pfn-ball" list="pfBallList" value="'+esc(n.ball||"")+'" placeholder="例：北原／白石さん／GOさん"></label>'
+      +'<label>次の一手<input type="text" class="pfn-next" value="'+esc(n.next||"")+'" placeholder="例：仕様をテキストにまとめて共有"></label>'
+      +'<label>期限<input type="date" class="pfn-due" value="'+esc(n.due||"")+'"></label>'
+      +'<datalist id="pfBallList">'+S.roster.map(m=>'<option value="'+esc(m.name||m.full||"")+'">').join("")+'</datalist>'
+      +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfNowSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfNowCancel">やめる</button></div></div>';
+  } else {
+    c+='<div class="pfnowh"><b>いまの状態</b>'+(n.at?'<span class="sub">更新 '+esc(pfDT(n.at))+(n.by?'・'+esc(nm(n.by)):'')+'</span>':'')+'<span class="spacer"></span>'+(ctx.own&&!editing?'<button type="button" class="linkbtn" data-act="pfNowOpen" data-id="'+esc(it.id)+'">✏️ 更新</button>':'')+'</div>'
+      +'<dl class="pfnowdl"><dt>現在の状況</dt><dd>'+v(n.situation,x=>pfText(x))+'</dd>'
+      +'<dt>止まっている理由</dt><dd>'+v(n.blocker,x=>'<span class="pfblk">'+esc(x)+'</span>')+'</dd>'
+      +'<dt>誰ボール</dt><dd>'+v(n.ball,x=>'<b>'+esc(x)+'</b>')+'</dd>'
+      +'<dt>次の一手</dt><dd>'+v(n.next,x=>esc(x))+'</dd>'
+      +'<dt>期限</dt><dd>'+v(n.due,x=>'<span class="'+(od?'pfod':'')+'">'+esc(fmtDate(x))+(od?'（期限切れ）':'')+'</span>')+'</dd></dl>';
+  }
+  if(ctx.own && !editing && S.pfSysEdit===it.id){
+    c+='<div class="pfsysform" data-id="'+esc(it.id)+'"><div class="pfnowh"><b>システムの稼働状況を記録</b></div>'
+      +'<label>稼働状況<select class="pfs-state">'+PF_SYS.map(x=>'<option'+(x[0]===sy.state?' selected':'')+'>'+x[0]+'</option>').join("")+'</select></label>'
+      +'<p class="pfnote-hint">設定がオン・画面が開く・社内通知が届く、だけでは外部への送信まで確認済みにしないでください。確認できた範囲と、まだ確認していない範囲を分けて書きます。</p>'
+      +'<label>最終確認日時<input type="datetime-local" class="pfs-at" value="'+esc(pfLocalDT(sy.checkedAt||""))+'"></label>'
+      +'<label>確認できた範囲<textarea class="pfs-scope" rows="3" placeholder="例：本番画面でv14を確認／19時の実送信は未確認">'+esc(sy.scope)+'</textarea></label>'
+      +'<label>根拠リンク（1行に1つ）<textarea class="pfs-ev" rows="2" placeholder="https://…">'+esc(sy.evidence.join("\n"))+'</textarea></label>'
+      +'<div class="pfnowbtn"><button class="btn small primary" type="button" data-act="pfSysSave" data-id="'+esc(it.id)+'">保存</button><button class="btn small" type="button" data-act="pfSysCancel">やめる</button></div></div>';
+  } else {
+    c+='<div class="pfsys"><div class="pfnowh"><b>システムの稼働状況</b><span class="pfsyschip '+sc+'">'+esc(sy.state)+'</span><span class="spacer"></span>'+(ctx.own&&!editing?'<button type="button" class="linkbtn" data-act="pfSysOpen" data-id="'+esc(it.id)+'">✏️ 記録</button>':'')+'</div>'
+      +'<dl class="pfnowdl"><dt>最終確認日時</dt><dd>'+v(sy.checkedAt,x=>esc(pfDT(x)))+'</dd>'
+      +'<dt>確認できた範囲</dt><dd>'+v(sy.scope,x=>pfText(x))+'</dd>'
+      +'<dt>根拠リンク</dt><dd>'+(sy.evidence.length?sy.evidence.map(u=>'<a href="'+esc(u)+'" target="_blank" rel="noopener">'+esc(pfLinkName({url:u}))+'</a>').join("、"):'<span class="pfna">未入力</span>')+'</dd></dl></div>';
+  }
+  return c+'</section>';
+}
+function pfFormBox(cls,id){ return [...document.querySelectorAll("."+cls)].find(b=>b.dataset.id===id); }
+async function pfNowSave(id){
+  const b=pfFormBox("pfnowform",id); if(!b) return;
+  const pf=pfData(S.me); const f=pfFind(pf,id); if(!f) return;
+  const now=nowIso(), q=s=>(b.querySelector(s).value||"").trim();
+  const next={situation:q(".pfn-sit"), blocker:q(".pfn-blk"), ball:q(".pfn-ball"), next:q(".pfn-next"), due:q(".pfn-due"), at:now, by:S.me};
+  if(f.it.now && f.it.now.at) (f.it.nowHist=f.it.nowHist||[]).unshift(f.it.now); if(f.it.nowHist) f.it.nowHist=f.it.nowHist.slice(0,30);
+  f.it.now=next; f.it.updatedAt=now;
+  try{ await pfStore(pf); S.pfNowEdit=null; toast("いまの状態を保存しました"); pfRender(); }catch(e){ writeFail(e); }
+}
+async function pfSysSave(id){
+  const b=pfFormBox("pfsysform",id); if(!b) return;
+  const pf=pfData(S.me); const f=pfFind(pf,id); if(!f) return;
+  const now=nowIso(), st=b.querySelector(".pfs-state").value, atv=b.querySelector(".pfs-at").value;
+  const ev=(b.querySelector(".pfs-ev").value||"").split(/\n+/).map(x=>x.trim()).filter(Boolean);
+  const bad=ev.filter(u=>!/^https?:\/\/\S+$/.test(u)); if(bad.length){ toast("根拠リンクは https:// から始まるURLにしてください"); return; }
+  const scope=(b.querySelector(".pfs-scope").value||"").trim();
+  if(st==="稼働中" && !scope){ toast("「稼働中」にするときは、確認できた範囲を書いてください"); return; }
+  const rec={state:st, checkedAt:atv?new Date(atv).toISOString():"", scope, evidence:ev, at:now, by:S.me};
+  if(f.it.sys && f.it.sys.at) (f.it.sysHist=f.it.sysHist||[]).unshift(f.it.sys); if(f.it.sysHist) f.it.sysHist=f.it.sysHist.slice(0,30);
+  f.it.sys=rec; f.it.updatedAt=now;
+  try{ await pfStore(pf); S.pfSysEdit=null; toast("稼働状況を保存しました"); pfRender(); }catch(e){ writeFail(e); }
 }
 function pfHandBox(id){ return [...document.querySelectorAll(".pfhandform")].find(b=>b.dataset.id===id); }
 async function pfHandCopy(id){
@@ -3057,6 +3134,12 @@ document.addEventListener("click", async e=>{
     case "pfLinkSave": pfLinkSave(el.dataset.id); break;
     case "pfLinkDel": pfLinkDel(el.dataset.id, Number(el.dataset.i)); break;
     case "pfUnused": pfUnused(el.dataset.id); break;
+    case "pfNowOpen": S.pfNowEdit=el.dataset.id; S.pfSysEdit=null; pfRender(); break;
+    case "pfNowCancel": S.pfNowEdit=null; pfRender(); break;
+    case "pfNowSave": pfNowSave(el.dataset.id); break;
+    case "pfSysOpen": S.pfSysEdit=el.dataset.id; S.pfNowEdit=null; pfRender(); break;
+    case "pfSysCancel": S.pfSysEdit=null; pfRender(); break;
+    case "pfSysSave": pfSysSave(el.dataset.id); break;
     case "fcDone": fcDone(el.dataset.id); break;
     case "fcCopy": fcCopy(); break;
     case "pfHandOpen": S.pfHand=el.dataset.id; pfRender(); break;
