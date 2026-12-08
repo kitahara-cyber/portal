@@ -253,9 +253,15 @@ function viewInbox() {
     <div class="head"><div><div class="eyebrow">${esc(who() || '全員')}</div><h1>受信（お客様の返信）</h1></div>
       <div class="tools"><button type="button" class="btn" data-act="sync" ${S.syncing ? 'disabled' : ''}>${S.syncing ? '確認中…' : '今すぐ取り込む'}</button></div></div>
     <p class="na">自分の Gmail の受信トレイ（直近7日）から、案件の会社のアドレス・ドメインから来たメールを拾っています。出すのは、このボードから送ったメールへの返信と、自分が担当の案件の会社からのメールだけです（別チーム宛ての案内などは出しません）。Gmail で返信したもの・このボードからその会社にメールを送ったものは、自動で「対応済み」になります。「次回アクションにする」で、その案件の次回アクションが「返信に対応」（今日）になります。</p>
-    <section class="sec">${l.map(inboxRow).join('') || '<div class="empty">未対応の返信はありません。</div>'}</section>
+    <section class="sec"><div class="sec-h"><h2>未対応 ${l.length}件</h2></div>${l.map(inboxRow).join('') || '<div class="empty">未対応の返信はありません。</div>'}</section>
+    ${doneInbox().length ? `<section class="sec"><div class="sec-h"><h2>対応済み（直近14日）</h2><p>Gmail で返信したもの・ボードからメールを送ったもの・「対応済み」「関係ない」を押したものです。</p></div>
+      ${doneInbox().map(m => `<div class="row" style="opacity:.75"><div class="grow"><button type="button" class="link" data-act="open" data-id="${m.dealId}">${esc(m.company)}</button>
+        <span class="small">　${md(m.at)} ${esc(m.at.slice(11, 16))} ・ ${esc(m.from)}${m.mine ? '' : ` ・ ${esc((DATA.inbox.find(x => x.id === m.id) || {}).owner || '')}`}</span><div class="na">${esc(m.subject)}</div></div>
+        <span class="tag" style="${m.how === '関係ない' ? '' : 'background:#E6F4EA;color:#137333'}">✓ ${esc(m.how)}${m.closedAt ? '（' + esc(m.closedAt) + '）' : ''}</span>
+        ${m.url ? `<a class="btn" href="${esc(m.url)}" target="_blank" rel="noopener">Gmailで開く</a>` : ''}</div>`).join('')}</section>` : ''}
   </div>`;
 }
+function doneInbox() { return (DATA.inboxDone || []).filter(m => { const d = find(m.dealId); return me().admin && who() !== me().name ? (!d || mineOf(d)) : m.mine; }); }
 function noticeSection() {
   if (!DATA.notices.length) return '';
   return `<section class="sec alert"><div class="sec-h"><h2>アドレスエラー</h2><p>送ったメールが届きませんでした。Slack にも同じ通知が届いています。</p></div>

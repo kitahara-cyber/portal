@@ -288,6 +288,15 @@ function load_(email) {
   // 記録：AIの提案・アドレスエラー・受信（取り込みは画面を開いたあと syncMine_ が裏で行う）
   const fresh = logs_();
   out.proposals = fresh.filter(l => l.type === 'proposal' && l.status === 'open').map(l => ({ id: l.id, dealId: l.row, company: l.company, text: l.text, due: l.due }));
+  // 対応済みになった返信（直近14日）。「Gmail で返信済み」「ボードからメール送信」「手で対応済み」「関係ない」を見分けて出す
+  const since14 = Date.now() - 14 * 864e5, closedBy = {};
+  fresh.filter(l => l.type === 'event' && l.extra.title === '返信済み（Gmail）').forEach(l => { closedBy[l.row + '|' + l.text] = l.at; });
+  out.inboxDone = fresh.filter(l => l.type === 'inbox' && ['done', 'ignored'].indexOf(l.status) >= 0 && (l.by === email || me.admin) && (Number(l.extra.at) || new Date(l.at).getTime()) >= since14)
+    .reverse().slice(0, 50).map(l => {
+      const g = closedBy[l.row + '|「' + l.text + '」に返信しました'];
+      return { id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, url: l.extra.url || '', mine: l.by === email,
+        how: l.status === 'ignored' ? '関係ない' : g ? 'Gmail で返信済み' : '対応済み', closedAt: g ? Utilities.formatDate(new Date(g), TZ, 'M/d HH:mm') : '' };
+    });
   out.inbox = fresh.filter(l => l.type === 'inbox' && l.status === 'open' && (l.by === email || me.admin)).reverse().slice(0, 100)
     .map(l => ({ id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, snippet: l.extra.snippet || '', url: l.extra.url || '', mine: l.by === email, owner: (members_().find(m => String(m.email || '').toLowerCase() === l.by) || {}).name || l.by.split('@')[0] }));
   out.sync = { at: Number(PropertiesService.getUserProperties().getProperty('syncAt') || 0), drive: !!PropertiesService.getUserProperties().getProperty('driveOk') };
