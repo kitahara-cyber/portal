@@ -163,6 +163,8 @@ function table_(name, headName) {
   if (headName) { for (let i = 0; i < Math.min(10, v.length); i++) if (v[i].indexOf(headName) >= 0) { h = i; break; } }
   const col = {};
   v[h].forEach((c, i) => { const k = String(c).trim(); if (k && !(k in col)) col[k] = i; });
+  // 「受注金額（万円）」のように単位が付いた見出しは「受注金額」でも引けるように
+  v[h].forEach((c, i) => { const k = String(c).trim().replace(/[（(][^（）()]*[）)]$/, '').trim(); if (k && !(k in col)) col[k] = i; });
   return { sh: sh, v: v, head: h, col: col, get: (r, k) => (k in col ? String(r[col[k]] || '') : '') };
 }
 function setCell_(t, row, key, value) {

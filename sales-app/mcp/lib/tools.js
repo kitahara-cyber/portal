@@ -30,6 +30,8 @@ function naKind(d) {
   const first = String(d.na).split(/[。\n／]/).map(x => x.trim()).filter(Boolean)[0] || d.na;
   return NA_KINDS.find(x => ok(x) && x.re.test(first)) || NA_KINDS.find(x => ok(x) && x.re.test(d.na)) || NA_OTHER;
 }
+// 受注金額（万円）。「MAX：432／MINI：259.2」のように幅があるときは MAX の数字
+const man = v => { const t = String(v || '').replace(/,/g, ''), mx = t.match(/MAX\D*?(\d+(?:\.\d+)?)/i); if (mx) return Number(mx[1]); const m = t.match(/\d+(\.\d+)?/); return m ? Number(m[0]) : 0; };
 const brief = d => ({ 行: d.id, 社名: d.company, ヨミ: d.yomi, 担当: d.owner + (d.ownerSet || d.owner === '未設定' ? '' : '（推定）'), 商談日: d.date || null, 次回アクション: d.na || null, 次回アクションの種類: d.na ? naKind(d).label : null, 次回アクション日: d.due || null, 提案商材: d.product, 受注金額: d.amount || null });
 
 function findDeal(D, args) {
@@ -106,15 +108,16 @@ const TOOLS = [
   },
   {
     name: 'pipeline_summary',
-    description: '見込みの全体像：ヨミ別×担当別の件数、受注金額の合計、止まっているA・B（商談から14日以上で次回アクションが期限切れか未記入）。管理者には CS タスクボードの数字（未完了・期限切れなど）も付く。',
+    description: '見込みの全体像：ヨミ別×担当別の件数、受注金額の合計（万円）、チーム合計（Bヨミ以上＝受注・A・B の受注金額。幅があるときは MAX）、止まっているA・B（商談から14日以上で次回アクションが期限切れか未記入）。管理者には CS タスクボードの数字（未完了・期限切れなど）も付く。',
     inputSchema: { type: 'object', properties: {} },
     run: (D) => {
       const ranks = ['A', 'B', 'C', '長期', 'ネタ', '未設定', '受注', '失注'], owners = [...new Set(D.deals.map(d => d.owner))];
       const table = owners.map(o => Object.assign({ 担当: o }, Object.fromEntries(ranks.map(r => [r, D.deals.filter(d => d.owner === o && d.rank === r).length]))));
       const days = d => d.date ? Math.round((new Date(D.today) - new Date(d.date)) / 864e5) : null;
       const stalled = D.deals.filter(d => ['A', 'B'].includes(d.rank) && days(d) >= 14 && (!d.na || (d.due && d.due < D.today)));
-      const amt = D.deals.filter(d => d.rank === '受注').map(d => Number(String(d.amount).replace(/[^\d]/g, '')) || 0);
-      return { 今日: D.today, ヨミ別合計: Object.fromEntries(ranks.map(r => [r, D.deals.filter(d => d.rank === r).length])), 担当別: table, 受注金額の合計: sum(amt), 止まっているAB: stalled.map(d => Object.assign(brief(d), { 商談から日数: days(d) })), CSタスクボード: D.cs || undefined };
+      const amt = D.deals.filter(d => d.rank === '受注').map(d => man(d.amount));
+      const bUp = D.deals.filter(d => ['受注', 'A', 'B'].includes(d.rank));
+      return { 今日: D.today, ヨミ別合計: Object.fromEntries(ranks.map(r => [r, D.deals.filter(d => d.rank === r).length])), 担当別: table, 受注金額の合計_万円: sum(amt), チーム合計_Bヨミ以上_万円: sum(bUp.map(d => man(d.amount))), チーム合計_件数: bUp.length, 止まっているAB: stalled.map(d => Object.assign(brief(d), { 商談から日数: days(d) })), CSタスクボード: D.cs || undefined };
     },
   },
   {
