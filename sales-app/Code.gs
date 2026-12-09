@@ -88,6 +88,9 @@ function api(req) {
     case 'sync':     return syncMine_(email, !!req.force);
     case 'members': return membersAct_(email, req);
     case 'invite':  return invite_(email, req);
+    case 'aiDrafts': return aiDrafts_(email, true);
+    case 'aiDraftOn': PropertiesService.getUserProperties().setProperty('noAiDraft', req.on ? '' : '1'); return { ok: true };
+    case 'aiDraftDone': { const l = logs_().find(x => x.id === req.id && x.type === 'aidraft'); if (!l) throw new Error('not_found'); return logSet_(l.id, 'status', req.sent ? 'done' : 'ignored'); }
     case 'thanksDone': {   // お礼メールを Gmail などで送った場合に「送信済み」にする
       const t = table_(SH.deals); checkRow_(t, Number(req.row), req.company, '社名');
       logAdd_('mail', Number(req.row), req.company, 'お礼メール（ボードの外で送信）', '', email, '', { kind: 'thanks', manual: true, title: 'お礼メールを送信済みにした', src: 'ボード' });
@@ -218,7 +221,7 @@ function membersAct_(email, req) {
 function me_(email) {
   const m = members_().find(x => String(x.email || '').toLowerCase() === email);
   const up = PropertiesService.getUserProperties();
-  return { email: email, name: m ? m.name : (up.getProperty('name') || ''), admin: admins_().indexOf(email) >= 0, auto: !!up.getProperty('autoAdopt'), autoFill: up.getProperty('noAutoFill') !== '1', styled: !!up.getProperty('mailStyle') };
+  return { email: email, name: m ? m.name : (up.getProperty('name') || ''), admin: admins_().indexOf(email) >= 0, auto: !!up.getProperty('autoAdopt'), autoFill: up.getProperty('noAutoFill') !== '1', aiDraft: up.getProperty('noAiDraft') !== '1', slack: !!(props_().getProperty('SLACK_WEBHOOK_URL') || props_().getProperty('SLACK_BOT_TOKEN')), styled: !!up.getProperty('mailStyle') };
 }
 function setName_(email, name) {
   name = String(name || '').trim().slice(0, 20);
@@ -286,7 +289,7 @@ function load_(email) {
       minutes: !!deals.get(r, '商談議事録').trim(), kickoff: !!deals.get(r, 'キックオフ議事録').trim(), owner: owner, ownerSet: !!set,
       email: mailBy[normCo_(co)] || '',
       thanks: sentThanks ? 'sent' : (date && date >= addDays_(today, -2) && deals.get(r, '商談議事録').trim() ? 'draft' : 'none'),
-      events: lg.filter(l => ['mail', 'event', 'bounce', 'minutes', 'inbox'].indexOf(l.type) >= 0).reverse().map(l => ({ d: l.at.slice(0, 10), t: l.extra.title || l.type, s: l.text, src: l.extra.src || 'ボード', url: l.extra.url || '' })),
+      events: lg.filter(l => ['mail', 'event', 'bounce', 'minutes', 'inbox', 'aidraft'].indexOf(l.type) >= 0).reverse().map(l => ({ d: l.at.slice(0, 10), t: l.extra.title || l.type, s: l.text, src: l.extra.src || 'ボード', url: l.extra.url || '' })),
       files: lg.filter(l => l.type === 'minutes').reverse().map(l => ({ d: l.at.slice(0, 10), name: l.text, url: l.extra.url || '' })),
       done: lg.filter(l => l.type === 'done').reverse().map(l => ({ date: l.at.slice(0, 10), text: l.text }))
     });
@@ -349,6 +352,8 @@ function load_(email) {
       return { id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, url: l.extra.url || '', mine: l.by === email,
         how: l.status === 'ignored' ? '関係ない' : g ? 'Gmail で返信済み' : '対応済み', closedAt: g ? Utilities.formatDate(new Date(g), TZ, 'M/d HH:mm') : '' };
     });
+  out.aiDrafts = fresh.filter(l => l.type === 'aidraft' && l.status === 'open' && (l.by === email || me.admin)).reverse().slice(0, 50)
+    .map(l => ({ id: l.id, dealId: l.row, company: l.company, subject: l.text, url: l.extra.url || '', kind: AI_KINDS[l.extra.kind] || '', to: l.extra.to || '', at: l.at.slice(0, 10), mine: l.by === email }));
   out.inbox = fresh.filter(l => l.type === 'inbox' && l.status === 'open' && (l.by === email || me.admin)).reverse().slice(0, 100)
     .map(l => ({ id: l.id, dealId: l.row, company: l.company, at: l.extra.date || l.at, from: l.extra.from || '', subject: l.text, snippet: l.extra.snippet || '', url: l.extra.url || '', mine: l.by === email, owner: (members_().find(m => String(m.email || '').toLowerCase() === l.by) || {}).name || l.by.split('@')[0] }));
   out.sync = { at: Number(PropertiesService.getUserProperties().getProperty('syncAt') || 0), drive: !!PropertiesService.getUserProperties().getProperty('driveOk') };
@@ -493,7 +498,12 @@ function draft_(email, req) {
   const thanks = req.kind === 'thanks';
   const sys = 'あなたは株式会社ライトアップのセールス担当「' + me.name + '」のメールを代筆します。日本語のビジネスメールを、件名と本文に分けて JSON {"subject":"…","body":"…"} だけで返してください。' +
     '宛名は「' + c.company + '\\n[ご担当者名] 様」で始め、署名は書かない。記録にないことは作らない。400字以内。' + (style ? '\n本人の書き方の特徴：' + style : '');
-  const user = (thanks ? '商談のお礼メールを書いてください。商談の要点と次回までの宿題を短く入れる。' : '追いかけのメールを書いてください。次回アクションの件で、相手の検討状況をうかがう。') +
+  const AI_ASK = {
+    call: '追いかけのメールを書いてください。次回アクションの件で、相手の状況をうかがう。返信しやすいように、質問は1つにする。',
+    wait: '結論をうかがうメールを書いてください。検討結果を確認し、決めやすい材料（いつまでに・どの選択肢か）を添える。押し付けない。',
+    schedule: '次回の打ち合わせの日程調整メールを書いてください。候補日は「[候補日1]／[候補日2]／[候補日3]」、日程調整のURLを使うときは「[日程調整URL]」と書く。',
+    send: '資料や情報を送るメールを書いてください。添付やURLは「[資料URL]」と書き、要点を2〜3行で添える。' };
+  const user = (thanks ? '商談のお礼メールを書いてください。商談の要点と次回までの宿題を短く入れる。' : (AI_ASK[req.aiKind] || '追いかけのメールを書いてください。次回アクションの件で、相手の検討状況をうかがう。')) +
     '\n\n社名：' + c.company + '\nヨミ：' + c.yomi + '\n提案商材：' + c.product + '\n次回アクション：' + c.next + '（' + c.nextDate + '）\nメモ：' + c.memo + '\n商談議事録：\n' + (c.minutes || '（なし）');
   const r = llmJson_(sys, user);
   if (r && r.subject && r.body) return { subject: String(r.subject), body: String(r.body), by: r.__by };
@@ -501,6 +511,54 @@ function draft_(email, req) {
   return thanks
     ? { subject: '本日のお打ち合わせのお礼', body: head + '本日はお時間をいただき、ありがとうございました。\n\n・[決定事項]\n・[次回までの宿題]\n\n引き続きよろしくお願いいたします。', by: 'template' }
     : { subject: 'その後のご検討状況について', body: head + '先日はありがとうございました。\n' + (c.next ? '「' + c.next + '」の件でご連絡しました。\n' : '') + 'その後のご検討状況はいかがでしょうか。\n\n引き続きよろしくお願いいたします。', by: 'template' };
+}
+/* ---------- AI が期限切れの追いかけメールを下書き（送信はしない）→ Slack で知らせる ----------
+ * 本人の案件で、次回アクション日が過ぎていて、種類が「架電・連絡／返事待ち／日程調整／資料送付」のもの。
+ * 1日1回（ボードを開いたとき）。同じ案件は5日に1回まで。1回に5件まで。 */
+const AI_KINDS = { call: '追いかけ', wait: '結論の確認', schedule: '日程調整', send: '資料送付' };
+// 次回アクションの種類（画面と同じ決まり。最初の一文から）
+const NA_KINDS_ = [
+  ['schedule', /日程|リスケ|TimeRex|商談設定|予約/], ['event', /イベント|交流会|勉強会|セミナー|マエカク|登壇/],
+  ['onboard', /キックオフ|初期設定|サポートチーム|管理画面|販売先共有|アカウント|運用担当/, true],
+  ['meeting', /再商談|商談(?!録画)|打ち?合わ?せ|打合せ|面談|ミーティング|MTG|すり合わせ/i],
+  ['send', /送付|送信|送る|再送|資料|メール|クーポン|動画|パンフ|共有|案内/], ['call', /架電|電話|連絡|状況確認|フォロー|挨拶|声がけ/],
+  ['wait', /返事待ち|返答待ち|返信待ち|待ち|結論|先方|いただ(く|ける)|次第/], ['check', /社内|確認|開発|回答|報告|協議|検討/]];
+function naKind_(na, rank) {
+  if (!na) return '';
+  const ok = x => !x[2] || rank === '受注' || /キックオフ/.test(na);
+  const first = String(na).split(/[。\n／]/).map(x => x.trim()).filter(Boolean)[0] || na;
+  const hit = NA_KINDS_.find(x => ok(x) && x[1].test(first)) || NA_KINDS_.find(x => ok(x) && x[1].test(na));
+  return hit ? hit[0] : 'other';
+}
+function aiDrafts_(email, force) {
+  const up = PropertiesService.getUserProperties(), day = today_();
+  if (up.getProperty('noAiDraft') === '1') return { made: 0, skipped: 'off' };
+  if (!force && up.getProperty('aiDraftDay') === day) return { made: 0, skipped: 'today' };
+  up.setProperty('aiDraftDay', day);
+  const me = me_(email);
+  if (!me.name) return { made: 0, skipped: 'noname' };
+  const D = load_(email), recent = {};
+  logs_().filter(l => l.type === 'aidraft' && Date.now() - new Date(l.at).getTime() < 5 * 864e5).forEach(l => { recent[l.row + '|' + l.company] = 1; });
+  const sem = table_(SH.seminar), personBy = {};
+  sem.v.slice(sem.head + 1).forEach(r => { const p = sem.get(r, 'ご担当者名').trim(); if (p) personBy[normCo_(sem.get(r, '会社名'))] = p; });
+  const pool = D.deals.filter(d => ['受注', '失注'].indexOf(d.rank) < 0 && d.owner === me.name && d.na && d.due && d.due < day && AI_KINDS[naKind_(d.na, d.rank)] && !recent[d.id + '|' + d.company]);
+  const made = [], noMail = pool.filter(d => !d.email).map(d => d.company);
+  pool.filter(d => d.email).slice(0, 5).forEach(d => {
+    const k = naKind_(d.na, d.rank);
+    try {
+      const dr = draft_(email, { row: d.id, company: d.company, kind: 'follow', aiKind: k });
+      const body = dr.body.replace('[ご担当者名]', personBy[normCo_(d.company)] || '[ご担当者名]');
+      const g = GmailApp.createDraft(d.email, dr.subject, body);
+      let url = 'https://mail.google.com/mail/u/0/#drafts';
+      try { url += '?compose=' + g.getMessage().getId(); } catch (e) {}
+      logAdd_('aidraft', d.id, d.company, dr.subject, '', email, 'open', { draftId: g.getId(), url: url, kind: k, to: d.email, title: 'AI が追いかけメールを下書き（' + AI_KINDS[k] + '）', src: 'AI' });
+      made.push({ company: d.company, subject: dr.subject, kind: AI_KINDS[k] });
+    } catch (e) { console.warn('aidraft ' + e); }
+  });
+  if (made.length) notifySlack_('🤖 ' + me.name + 'さんの期限切れの次回アクションから、追いかけメールの下書きを ' + made.length + ' 件作りました。\nGmail の「下書き」を確認して、よければそのまま送ってください（まだ送信していません）。\n' +
+    made.map(m => '・' + m.company + '（' + m.kind + '）「' + m.subject + '」').join('\n') + (noMail.length ? '\n※宛先のメールが分からず作れなかった案件：' + noMail.slice(0, 5).join('、') : '') +
+    '\nボード：' + ScriptApp.getService().getUrl() + '?v=today');
+  return { made: made.length, list: made, noMail: noMail };
 }
 function sendMail_(email, req) {
   const to = String(req.to || '').trim(), subject = String(req.subject || '').trim(), body = String(req.body || '');
@@ -578,6 +636,7 @@ function syncMine_(email, force) {
   try { res.minutes = syncDrive_(email, t, logs, byKey); up.setProperty('driveOk', '1'); } catch (e) { res.errors.push('ドライブ：' + (e.message || e)); console.warn('drive ' + e); }
   try { res.inbox = syncInbox_(email, logs, byKey, sem); } catch (e) { res.errors.push('Gmail：' + (e.message || e)); console.warn('inbox ' + e); }
   try { checkBounces_(email, logs); } catch (e) { console.warn('bounce ' + e); }
+  try { res.drafts = aiDrafts_(email, false).made || 0; } catch (e) { console.warn('aidraft ' + e); }
   return res;
 }
 /** 案件の会社名が入っている会社を探す（長い名前を優先。短すぎる名前は誤って当たるので使わない） */
