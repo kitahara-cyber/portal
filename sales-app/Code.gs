@@ -87,6 +87,7 @@ function api(req) {
     case 'learnStyle': return learnStyle_(email);
     case 'sync':     return syncMine_(email, !!req.force);
     case 'members': return membersAct_(email, req);
+    case 'invite':  return invite_(email, req);
     case 'thanksDone': {   // お礼メールを Gmail などで送った場合に「送信済み」にする
       const t = table_(SH.deals); checkRow_(t, Number(req.row), req.company, '社名');
       logAdd_('mail', Number(req.row), req.company, 'お礼メール（ボードの外で送信）', '', email, '', { kind: 'thanks', manual: true, title: 'お礼メールを送信済みにした', src: 'ボード' });
@@ -178,6 +179,22 @@ function members_() {
   } catch (e) {}
   try { return JSON.parse(props_().getProperty('MEMBERS') || '[]'); } catch (e) { return []; }
 }
+/** メンバーに招待メールを送る（管理者の Gmail から。ボードの URL とはじめ方だけ） */
+function invite_(email, req) {
+  if (!me_(email).admin) throw new Error('招待は管理者だけです');
+  const to = String(req.email || '').trim().toLowerCase();
+  if (!/@writeup\.co\.jp$/.test(to)) throw new Error('writeup.co.jp のアドレスだけ招待できます');
+  const url = ScriptApp.getService().getUrl(), name = staff_(req.name) || '';
+  GmailApp.sendEmail(to, '【セルコン 見込みボード】ご招待', [
+    (name ? name + 'さん' : '') + '\n',
+    'セルコンの見込みボードに登録しました。下の URL から開いてください。',
+    url, '',
+    'はじめて開くときに Google の許可画面が出ます。「詳細」→「許可」まで進めてください（自分の Gmail・ドライブ・スプシをこのボードで使うための許可です）。',
+    '開くと、担当の「今日やること」「見込みボード」「定量」などが見られます。', '',
+    '分からないことがあれば ' + email + ' まで。'].join('\n'));
+  logAdd_('event', '', '', to + ' を招待しました', '', email, '', { title: 'メンバー招待', src: 'ボード' });
+  return { ok: true, url: url };
+}
 function admins_() { return String(props_().getProperty('ADMINS') || '').toLowerCase().split(/[,\s]+/).filter(Boolean); }
 function membersAct_(email, req) {
   if (!me_(email).admin) throw new Error('メンバーの追加・変更は管理者だけです');
@@ -250,6 +267,7 @@ function load_(email) {
   const byRow = {};
   logs.forEach(l => { if (l.row) (byRow[l.row] = byRow[l.row] || []).push(l); });
   const out = { today: today, me: me, members: members_().map(m => m.name), deals: [], ownerCol: '担当' in deals.col };
+  if (me.admin) { try { out.appUrl = ScriptApp.getService().getUrl(); } catch (e) {} }
   deals.v.slice(deals.head + 1).forEach((r, i) => {
     const row = deals.head + 2 + i, co = deals.get(r, '社名').trim();
     if (!co) return;

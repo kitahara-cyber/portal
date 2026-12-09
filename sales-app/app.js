@@ -486,10 +486,11 @@ function membersCard() {
       ${m.list.map((x, i) => `<tr><td><input type="text" data-mem="${i}" data-f="name" value="${esc(x.name)}" placeholder="例：金﨑（管理者だけの人は空でOK）" style="width:100%"></td>
         <td><input type="email" data-mem="${i}" data-f="email" value="${esc(x.email)}" placeholder="name@writeup.co.jp" style="width:100%"></td>
         <td style="text-align:center"><input type="checkbox" data-mem="${i}" data-f="admin" ${x.admin ? 'checked' : ''} aria-label="管理者"></td>
-        <td><button type="button" class="btn sm" data-act="mem-del" data-n="${i}">削除</button></td></tr>`).join('')}
+        <td style="white-space:nowrap">${x.saved !== false && x.email ? `<button type="button" class="btn sm" data-act="mem-invite" data-n="${i}" title="ボードの URL とはじめ方を、自分の Gmail から送ります">招待メール</button> ` : ''}<button type="button" class="btn sm" data-act="mem-del" data-n="${i}">削除</button></td></tr>`).join('')}
     </tbody></table></div>
-    <div class="tools" style="margin-top:10px"><button type="button" class="btn" data-act="mem-add">＋ メンバーを追加</button><button type="button" class="btn p" data-act="mem-save">保存</button></div>
-    <div class="small" style="margin-top:6px">追加した人には、ボードの URL を送ってください。初めて開くときに Google の許可が出ます（AI 連携の「自分」は、次の公開し直しのときに反映されます）。</div></section>`;
+    <div class="tools" style="margin-top:10px"><button type="button" class="btn" data-act="mem-add">＋ メンバーを追加</button><button type="button" class="btn p" data-act="mem-save">保存</button>
+      ${DATA.appUrl ? `<button type="button" class="btn" data-act="mem-url">ボードの URL をコピー</button>` : ''}</div>
+    <div class="small" style="margin-top:6px;line-height:1.7">追加のしかた：「＋ メンバーを追加」→ 担当名とメールを入れる →「保存」→「招待メール」を押す（ボードの URL とはじめ方が、自分の Gmail から届きます）。URL は writeup.co.jp の人なら誰でも開けるので、Slack で URL を送っても大丈夫です。</div></section>`;
 }
 function memRead() { document.querySelectorAll('[data-mem]').forEach(el => { const x = S.mem.list[+el.dataset.mem]; if (x) x[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); }
 function viewAdmin() {
@@ -664,7 +665,9 @@ document.addEventListener('click', e => {
     case 'sync': syncNow(true); return;
     case 'kind': S.kindFilter = t.dataset.k || ''; break;
     case 'only-top': S.onlyTop = !S.onlyTop; break;
-    case 'mem-add': memRead(); S.mem.list.push({ name: '', email: '', admin: false }); break;
+    case 'mem-add': memRead(); S.mem.list.push({ name: '', email: '', admin: false, saved: false }); break;
+    case 'mem-invite': { memRead(); const x = S.mem.list[+t.dataset.n]; act({ op: 'invite', email: x.email, name: x.name }, `${x.name || x.email} さんに招待メールを送りました`); return; }
+    case 'mem-url': { const u = DATA.appUrl; try { navigator.clipboard.writeText(u).then(() => toast('ボードの URL をコピーしました'), () => toast(u)); } catch (_) { toast(u); } return; }
     case 'mem-del': memRead(); S.mem.list.splice(+t.dataset.n, 1); break;
     case 'mem-save': memRead(); api({ op: 'members', action: 'save', list: S.mem.list }).then(r => { S.mem = { list: r.list }; toast('メンバーを保存しました'); reload(true); }).catch(e => toast('保存できませんでした：' + String(e.message || e).replace(/^Error: /, ''))); return;
     case 'thanks-done': act({ op: 'thanksDone', row: d.id, company: d.company }, `${d.company} のお礼メールを送信済みにしました`); return;
