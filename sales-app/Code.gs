@@ -603,6 +603,44 @@ function notifySlack_(text) {
     else if (token && ch) UrlFetchApp.fetch('https://slack.com/api/chat.postMessage', { method: 'post', contentType: 'application/json; charset=utf-8', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify({ channel: ch, text: text }) });
   } catch (e) { console.warn('slack ' + e); }
 }
+/* ---------- 毎朝の Slack 通知：期限切れ・期限が近い次回アクション（担当ごと） ----------
+ * 平日の朝（setupDailyNotify で時間トリガーを入れる）。担当の Slack ID はスクリプト プロパティ SLACK_IDS（{"金﨑":"U…"}）でメンション。 */
+const NOTIFY_RANK = { A: 0, B: 1, C: 2, 長期: 3, ネタ: 4, 未設定: 5 };
+function dailyNotify() {
+  const today = today_(), w = Number(Utilities.formatDate(new Date(), TZ, 'u'));
+  if (w >= 6) return;                                   // 土日は送らない
+  const email = Session.getEffectiveUser().getEmail(), D = load_(email), next = addBiz_(today, 1);
+  let ids = {}; try { ids = JSON.parse(props_().getProperty('SLACK_IDS') || '{}'); } catch (e) {}
+  const open = D.deals.filter(d => ['受注', '失注'].indexOf(d.rank) < 0 && d.na && d.due);
+  const byOwner = {};
+  open.forEach(d => {
+    const st = d.due < today ? 'over' : d.due === today ? 'today' : d.due <= next ? 'soon' : '';
+    if (!st) return;
+    (byOwner[d.owner] = byOwner[d.owner] || { over: [], today: [], soon: [] })[st].push(d);
+  });
+  const owners = Object.keys(byOwner).sort((a, b) => (a === '未設定') - (b === '未設定') || byOwner[b].over.length - byOwner[a].over.length);
+  if (!owners.length) return;
+  const md = iso => Number(iso.slice(5, 7)) + '/' + Number(iso.slice(8, 10));
+  const sortD = l => l.sort((a, b) => (NOTIFY_RANK[a.rank] ?? 9) - (NOTIFY_RANK[b.rank] ?? 9) || (a.due < b.due ? -1 : 1));
+  const line = d => '　・' + d.company + '（' + d.yomi + '・' + md(d.due) + '）' + clip_(d.na, 40);
+  const wd = '日月火水木金土'[new Date(today + 'T00:00:00+09:00').getDay()];
+  const parts = ['📋 *見込みボード：' + md(today) + '（' + wd + '）の次回アクション*'];
+  owners.forEach(o => {
+    const x = byOwner[o], who = ids[o] ? '<@' + ids[o] + '>' : o + 'さん';
+    parts.push('', (o === '未設定' ? '担当未設定' : who) + '　🔴期限切れ ' + x.over.length + '件 ・ 🟡今日 ' + x.today.length + '件 ・ 🔵' + md(next) + ' ' + x.soon.length + '件');
+    if (x.over.length) { parts.push('🔴 期限切れ'); sortD(x.over).slice(0, 5).forEach(d => parts.push(line(d))); if (x.over.length > 5) parts.push('　ほか ' + (x.over.length - 5) + '件'); }
+    if (x.today.length) { parts.push('🟡 今日が期限'); sortD(x.today).slice(0, 5).forEach(d => parts.push(line(d))); }
+    if (x.soon.length) { parts.push('🔵 次の営業日が期限'); sortD(x.soon).slice(0, 5).forEach(d => parts.push(line(d))); }
+  });
+  parts.push('', 'ボード：' + ScriptApp.getService().getUrl() + '?v=today');
+  notifySlack_(parts.join('\n'));
+}
+/** 毎朝の通知を入れる（エディタから一度だけ実行。平日 8時台に dailyNotify が動く） */
+function setupDailyNotify() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyNotify').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('dailyNotify').timeBased().atHour(8).nearMinute(30).everyDays(1).inTimezone(TZ).create();
+  Logger.log('毎朝 8:30 ごろに期限切れ・期限が近い次回アクションを Slack に送るようにしました（土日は送りません）');
+}
 /** Slack の通知先の確認用（エディタから実行） */
 function testSlack() {
   notifySlack_('✅ セルコン 見込みボードからのテスト通知です。\nこれからここに「AI が下書きした追いかけメール」と「アドレスエラー」の通知が届きます。');
