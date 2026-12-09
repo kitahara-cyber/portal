@@ -2031,10 +2031,12 @@ async function wrDelete(){
 
 /* ============ リマインド ============ */
 /* ============ 自分のメモ（タスクとは別。自分の画面にだけ出る） ============ */
+// 置き場所は data/users/<ログインのメール>/memo/<id>（サーバー側で本人しか書けない場所）
+function memoBase(){ return S.uid?"data/users/"+String(S.uid).toLowerCase()+"/memo":""; }
 function memoSub(){
-  const k=S.me; if(!k || !S.db) return; S.memoSubs=S.memoSubs||{};
+  const k=memoBase(); if(!k || !S.db) return; S.memoSubs=S.memoSubs||{};
   if(S.memoSubs[k]) return; S.memoSubs[k]=true;
-  S.db.collection("memo/"+k).onSnapshot(snap=>{ S.memos=S.memos||{}; S.memos[k]=snap.docs.map(d=>({id:d.id, ...(d.data()||{})})).filter(x=>x && typeof x.text==="string"); if(S.view==="memo") render(); }, ()=>{});
+  S.db.collection(k).onSnapshot(snap=>{ S.memos=S.memos||{}; S.memos[k]=snap.docs.map(d=>({id:d.id, ...(d.data()||{})})).filter(x=>x && typeof x.text==="string"); if(S.view==="memo") render(); }, ()=>{});
 }
 function memoTyping(){
   const a=document.activeElement;
@@ -2042,7 +2044,7 @@ function memoTyping(){
   return !!(a && (a.id==="memoNew") && a.value);
 }
 function memoList(){
-  const all=((S.memos||{})[S.me]||[]).slice();
+  const all=((S.memos||{})[memoBase()]||[]).slice();
   const q=(S.memoQ||"").trim().toLowerCase();
   const list=q?all.filter(m=>m.text.toLowerCase().includes(q)):all;
   list.sort((a,b)=>(b.pin?1:0)-(a.pin?1:0) || String(b.at||"").localeCompare(String(a.at||"")));
@@ -2054,7 +2056,7 @@ function viewMemo(){
   memoSub();
   let h=topBar("自分のメモ","タスクにするほどではない書き置き・覚え書き用です。ほかの人の画面やタスク一覧には出ません。");
   h+='<div class="content">'+banners();
-  if(!S.me) return h+'<div class="banner">右上で自分を選ぶと使えます。</div></div>';
+  if(!memoBase()) return h+'<div class="banner">Googleアカウントでボードを開くと使えます。</div></div>';
   const {all, list}=memoList();
   if(!S.readOnly) h+='<section class="memonew"><textarea id="memoNew" rows="3" placeholder="メモを書く（Ctrl＋Enter で追加）"></textarea><div class="bar"><span class="sub">URLはリンクになります。📌で上に固定できます。</span><span class="spacer"></span><button class="btn primary small" type="button" data-memo="add">追加する</button></div></section>';
   if(all.length>3) h+='<div class="bar memoq"><input id="memoQ" type="search" placeholder="メモを探す" value="'+esc(S.memoQ||"")+'"><span class="sub">'+list.length+' / '+all.length+'件</span></div>';
@@ -2073,16 +2075,16 @@ function viewMemo(){
 }
 function memoRerender(){ S.memoForce=true; try{ render(); } finally{ S.memoForce=false; } }
 async function memoPut(m){
-  const k=S.me; S.memos=S.memos||{}; const arr=(S.memos[k]||[]).filter(x=>x.id!==m.id); arr.push(m); S.memos[k]=arr;
-  try{ await S.db.doc("memo/"+k+"/"+m.id).set({text:m.text, pin:!!m.pin, at:m.at, createdAt:m.createdAt||m.at, by:k}); return true; }catch(e){ writeFail(e); return false; }
+  const k=memoBase(); if(!k) return false; S.memos=S.memos||{}; const prev=(S.memos[k]||[]).slice(); const arr=prev.filter(x=>x.id!==m.id); arr.push(m); S.memos[k]=arr;
+  try{ await S.db.doc(k+"/"+m.id).set({text:m.text, pin:!!m.pin, at:m.at, createdAt:m.createdAt||m.at, by:S.me||""}); return true; }catch(e){ S.memos[k]=prev; writeFail(e); return false; }
 }
 async function memoAdd(){
   const ta=$("#memoNew"); const text=(ta&&ta.value||"").trim(); if(!text){ toast("メモが空です"); return; }
   const now=nowIso(), id="m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
-  ta.value=""; if(await memoPut({id, text, pin:false, at:now, createdAt:now})) toast("メモを追加しました");
-  memoRerender();
+  if(await memoPut({id, text, pin:false, at:now, createdAt:now})){ ta.value=""; toast("メモを追加しました"); memoRerender(); }
+  else { const b=document.querySelector('[data-memo="add"]'); if(b) b.disabled=false; }   // 失敗したら書いた文字は残す
 }
-function memoFind(id){ return ((S.memos||{})[S.me]||[]).find(x=>x.id===id); }
+function memoFind(id){ return ((S.memos||{})[memoBase()]||[]).find(x=>x.id===id); }
 document.addEventListener("click", async e=>{
   const b=e.target.closest("[data-memo]"); if(!b || S.readOnly) return;
   const act=b.dataset.memo, m=b.dataset.id?memoFind(b.dataset.id):null;
@@ -2092,7 +2094,7 @@ document.addEventListener("click", async e=>{
   if(act==="save" && m){ const t=$("#memoEd"); const text=(t&&t.value||"").trim(); if(!text){ toast("空にするときは「削除」を使ってください"); return; } b.disabled=true; S.memoEdit=""; if(await memoPut({...m, text, at:nowIso()})) toast("保存しました"); memoRerender(); return; }
   if(act==="pin" && m){ b.disabled=true; await memoPut({...m, pin:!m.pin}); memoRerender(); return; }
   if(act==="task" && m){ const lines=m.text.split("\n"); openForm(null); F.title=lines[0].slice(0,80); F.memo=m.text; F.assignees=[S.me]; drawForm(); return; }
-  if(act==="del" && m){ confirmBox("このメモを削除しますか？元に戻せません。","削除する", async()=>{ try{ S.memos[S.me]=(S.memos[S.me]||[]).filter(x=>x.id!==m.id); await S.db.doc("memo/"+S.me+"/"+m.id).delete(); toast("削除しました"); }catch(err){ writeFail(err); } memoRerender(); }); return; }
+  if(act==="del" && m){ confirmBox("このメモを削除しますか？元に戻せません。","削除する", async()=>{ const k=memoBase(); try{ await S.db.doc(k+"/"+m.id).delete(); S.memos[k]=(S.memos[k]||[]).filter(x=>x.id!==m.id); toast("削除しました"); }catch(err){ writeFail(err); } memoRerender(); }); return; }
 });
 document.addEventListener("keydown", e=>{ if(e.target && e.target.id==="memoNew" && e.key==="Enter" && (e.ctrlKey||e.metaKey) && !e.isComposing){ e.preventDefault(); memoAdd(); }
   if(e.target && e.target.id==="memoEd" && e.key==="Enter" && (e.ctrlKey||e.metaKey) && !e.isComposing){ e.preventDefault(); const s=document.querySelector('[data-memo="save"]'); if(s) s.click(); } });
