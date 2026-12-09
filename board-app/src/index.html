@@ -386,6 +386,8 @@ details summary{cursor:pointer;font-size:12px;color:var(--mute)}
 @media (max-width:640px){.lr-row{grid-template-columns:1fr}}
 .rmnote{margin:4px 0 12px;padding:8px 12px;border:1px dashed var(--line);border-radius:8px;color:var(--mute);font-size:12.5px;background:var(--sunken)}
 .rmnote button{border:0;background:none;color:var(--accent);font-weight:700;cursor:pointer;padding:0;font-size:inherit}
+.memonew{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;margin:12px 0}.memonew textarea,.memoedit textarea{width:100%;box-sizing:border-box;font:inherit;font-size:14px;line-height:1.6;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg,transparent);color:inherit;resize:vertical}.memonew .bar,.memoedit .bar{margin-top:6px}.memoq{margin:6px 0 10px}.memoq input{flex:1;max-width:360px;font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:inherit}
+.memolist{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px;align-items:start}.mmcard{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;min-width:0}.mmcard.pinned{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}.memobody{white-space:pre-wrap;word-break:break-word;font-size:14px;line-height:1.65}.memobody a{color:var(--accent)}.memofoot{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.memofoot .spacer{flex:1}
 .rmsec{margin:14px 0}.rmsec h3{font-size:14px;margin:0 0 8px}.rmpast summary{cursor:pointer;font-weight:700;font-size:14px;margin-bottom:8px}
 .rmrow{display:flex;align-items:center;gap:10px;padding:8px 12px;margin-bottom:6px;border-radius:8px;background:var(--sunken);border-left:3px solid color-mix(in srgb,var(--mute) 45%,transparent)}
 .rmic{font-size:16px;opacity:.85}.rmbody{flex:1;min-width:0}
@@ -655,7 +657,7 @@ async function setMe(key){
 /* ============ ルーティング ============ */
 function routeFromHash(){
   const h=(location.hash||"").slice(1);
-  if(["tasks","portfolio","remind","team","projects","forms","kouryu","calendar","mail","cspl","reports"].includes(h)) S.view=h;
+  if(["tasks","memo","portfolio","remind","team","projects","forms","kouryu","calendar","mail","cspl","reports"].includes(h)) S.view=h;
   else if(h.startsWith("t-")){ S.view="tasks"; const id=h.slice(2); setTimeout(()=>openTask(id),0); }
 }
 function go(view){ S.view=view; try{ history.replaceState(null,"","#"+view); }catch(e){} closeSideMobile(); render(); renderSide(); if(view==="forms" && S.forms.state==="idle") loadForms(false); if(view==="kouryu" && S.kr.state==="idle") loadKouryu(false); if(view==="mail" && S.mail.state==="idle") loadMail(false); }
@@ -664,7 +666,7 @@ function go(view){ S.view=view; try{ history.replaceState(null,"","#"+view); }ca
 function renderSide(){
   const me=S.me?member(S.me):null;
   const rmN=S.reminds.filter(t=>isOpen(t)&&(t.assignees||[]).includes(S.me)).length;
-  const nav=[["tasks","タスク","依頼・対応・確認"],["portfolio","プロジェクト進捗","自分の案件・プロジェクト"],["remind","リマインド","Slackにも届くお知らせ"+(rmN?"（"+rmN+"件）":"")],["team","メンバー状況","全員の状況を一覧で"],["projects","プロジェクト","案件・施策ごとのまとまり"],["forms","フォームからの依頼","リスト・タスク依頼フォーム"],["kouryu","交流会","参加状況とフォロー"],["calendar","カレンダー","1日ごと・週ごとの予定"],["reports","週次報告","週初MTGの数字の推移"]].concat(window.__GAS?[["mail","未返信メール","自分のGmailから"+(S.mail.items.length?"（"+S.mail.items.length+"件）":"")]]:[]).concat(window.__GAS&&isLead(S.me)?[["cspl","CSの現在地","収支と黒字化の道筋（管理職）"]]:[]);
+  const nav=[["tasks","タスク","依頼・対応・確認"],["memo","自分のメモ","自分だけの書き置き"],["portfolio","プロジェクト進捗","自分の案件・プロジェクト"],["remind","リマインド","Slackにも届くお知らせ"+(rmN?"（"+rmN+"件）":"")],["team","メンバー状況","全員の状況を一覧で"],["projects","プロジェクト","案件・施策ごとのまとまり"],["forms","フォームからの依頼","リスト・タスク依頼フォーム"],["kouryu","交流会","参加状況とフォロー"],["calendar","カレンダー","1日ごと・週ごとの予定"],["reports","週次報告","週初MTGの数字の推移"]].concat(window.__GAS?[["mail","未返信メール","自分のGmailから"+(S.mail.items.length?"（"+S.mail.items.length+"件）":"")]]:[]).concat(window.__GAS&&isLead(S.me)?[["cspl","CSの現在地","収支と黒字化の道筋（管理職）"]]:[]);
   $("#side").innerHTML =
     '<div class="brand"><div class="logo">CS</div><div><b>CSタスクボード</b><small>ライトアップ CSチーム</small></div></div>'+
     '<nav class="nav" aria-label="メイン">'+nav.map(n=>'<button type="button" data-go="'+n[0]+'"'+(S.view===n[0]?' aria-current="page"':'')+'><b>'+n[1]+'</b><span>'+n[2]+'</span></button>').join("")+'</nav>'+
@@ -777,6 +779,7 @@ function columns(list){
 
 /* ============ 描画 ============ */
 function render(){
+  if(S.view==="memo" && !S.memoForce && memoTyping()) return; // メモの入力中は描き直さない
   if(S.view==="portfolio" && !S.pfForce && (((S.pfEdit||S.pfAdd) && document.querySelector("#main .pfform")) || (S.pfLinkAdd && document.querySelector("#main .pflinkform")) || (S.pfHand && document.querySelector("#main .pfhandform")) || (S.pfNowEdit && document.querySelector("#main .pfnowform")) || (S.pfSysEdit && document.querySelector("#main .pfsysform")) || (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pfMemoIn") && document.activeElement.value))) return; // 状況の入力中は描き直さない
   const main=$("#main");
   const sx=main.querySelector(".board")?.scrollLeft||0;
@@ -786,6 +789,7 @@ function render(){
   else if(S.view==="cspl") html=viewCsPL();
   else if(S.view==="reports") html=viewReports();
   else if(S.view==="remind") html=viewRemind();
+  else if(S.view==="memo") html=viewMemo();
   else if(S.view==="portfolio") html=viewPortfolio();
   else if(S.view==="forms") html=viewForms();
   else if(S.view==="kouryu") html=viewKouryu();
@@ -2026,6 +2030,74 @@ async function wrDelete(){
 }
 
 /* ============ リマインド ============ */
+/* ============ 自分のメモ（タスクとは別。自分の画面にだけ出る） ============ */
+function memoSub(){
+  const k=S.me; if(!k || !S.db) return; S.memoSubs=S.memoSubs||{};
+  if(S.memoSubs[k]) return; S.memoSubs[k]=true;
+  S.db.collection("memo/"+k).onSnapshot(snap=>{ S.memos=S.memos||{}; S.memos[k]=snap.docs.map(d=>({id:d.id, ...(d.data()||{})})).filter(x=>x && typeof x.text==="string"); if(S.view==="memo") render(); }, ()=>{});
+}
+function memoTyping(){
+  const a=document.activeElement;
+  if(S.memoEdit && document.querySelector("#main .memoedit")) return true;
+  return !!(a && (a.id==="memoNew") && a.value);
+}
+function memoList(){
+  const all=((S.memos||{})[S.me]||[]).slice();
+  const q=(S.memoQ||"").trim().toLowerCase();
+  const list=q?all.filter(m=>m.text.toLowerCase().includes(q)):all;
+  list.sort((a,b)=>(b.pin?1:0)-(a.pin?1:0) || String(b.at||"").localeCompare(String(a.at||"")));
+  return {all, list};
+}
+function memoWhen(iso){ if(!iso) return ""; const d=new Date(iso); if(isNaN(d)) return ""; const t=todayStr(); const ds=d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); const hm=d.getHours()+":"+String(d.getMinutes()).padStart(2,"0"); return (ds===t?"今日 ":fmtDate(ds)+" ")+hm; }
+function memoText(s){ return esc(s).replace(/(https?:\/\/[^\s<]+)/g,'<a href="$1" target="_blank" rel="noopener">$1</a>'); }
+function viewMemo(){
+  memoSub();
+  let h=topBar("自分のメモ","タスクにするほどではない書き置き・覚え書き用です。ほかの人の画面やタスク一覧には出ません。");
+  h+='<div class="content">'+banners();
+  if(!S.me) return h+'<div class="banner">右上で自分を選ぶと使えます。</div></div>';
+  const {all, list}=memoList();
+  if(!S.readOnly) h+='<section class="memonew"><textarea id="memoNew" rows="3" placeholder="メモを書く（Ctrl＋Enter で追加）"></textarea><div class="bar"><span class="sub">URLはリンクになります。📌で上に固定できます。</span><span class="spacer"></span><button class="btn primary small" type="button" data-memo="add">追加する</button></div></section>';
+  if(all.length>3) h+='<div class="bar memoq"><input id="memoQ" type="search" placeholder="メモを探す" value="'+esc(S.memoQ||"")+'"><span class="sub">'+list.length+' / '+all.length+'件</span></div>';
+  if(!all.length) h+='<div class="empty" style="padding:14px">まだメモはありません。</div>';
+  else if(!list.length) h+='<div class="empty" style="padding:14px">見つかりません。</div>';
+  h+='<div class="memolist">'+list.map(m=>{
+    const ed=S.memoEdit===m.id && !S.readOnly;
+    return '<article class="mmcard'+(m.pin?' pinned':'')+'" data-mid="'+esc(m.id)+'">'+
+      (ed?'<div class="memoedit"><textarea id="memoEd" rows="5">'+esc(m.text)+'</textarea><div class="bar"><span class="spacer"></span><button class="btn small" type="button" data-memo="cancel">やめる</button><button class="btn primary small" type="button" data-memo="save" data-id="'+esc(m.id)+'">保存</button></div></div>'
+        :'<div class="memobody">'+memoText(m.text)+'</div>')+
+      '<div class="memofoot"><span class="sub">'+(m.pin?'📌 固定 · ':'')+esc(memoWhen(m.at))+(m.createdAt&&m.at!==m.createdAt?'（編集）':'')+'</span><span class="spacer"></span>'+
+      (S.readOnly||ed?'':'<button class="btn small" type="button" data-memo="pin" data-id="'+esc(m.id)+'" aria-pressed="'+(!!m.pin)+'">'+(m.pin?'固定をはずす':'📌 固定')+'</button><button class="btn small" type="button" data-memo="task" data-id="'+esc(m.id)+'">タスクにする</button><button class="btn small" type="button" data-memo="edit" data-id="'+esc(m.id)+'">編集</button><button class="btn small" type="button" data-memo="del" data-id="'+esc(m.id)+'">削除</button>')+
+      '</div></article>';
+  }).join("")+'</div>';
+  return h+'</div>';
+}
+function memoRerender(){ S.memoForce=true; try{ render(); } finally{ S.memoForce=false; } }
+async function memoPut(m){
+  const k=S.me; S.memos=S.memos||{}; const arr=(S.memos[k]||[]).filter(x=>x.id!==m.id); arr.push(m); S.memos[k]=arr;
+  try{ await S.db.doc("memo/"+k+"/"+m.id).set({text:m.text, pin:!!m.pin, at:m.at, createdAt:m.createdAt||m.at, by:k}); return true; }catch(e){ writeFail(e); return false; }
+}
+async function memoAdd(){
+  const ta=$("#memoNew"); const text=(ta&&ta.value||"").trim(); if(!text){ toast("メモが空です"); return; }
+  const now=nowIso(), id="m"+Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+  ta.value=""; if(await memoPut({id, text, pin:false, at:now, createdAt:now})) toast("メモを追加しました");
+  memoRerender();
+}
+function memoFind(id){ return ((S.memos||{})[S.me]||[]).find(x=>x.id===id); }
+document.addEventListener("click", async e=>{
+  const b=e.target.closest("[data-memo]"); if(!b || S.readOnly) return;
+  const act=b.dataset.memo, m=b.dataset.id?memoFind(b.dataset.id):null;
+  if(act==="add"){ b.disabled=true; await memoAdd(); return; }
+  if(act==="edit" && m){ S.memoEdit=m.id; memoRerender(); const t=$("#memoEd"); if(t){ t.focus(); t.setSelectionRange(t.value.length,t.value.length); } return; }
+  if(act==="cancel"){ S.memoEdit=""; memoRerender(); return; }
+  if(act==="save" && m){ const t=$("#memoEd"); const text=(t&&t.value||"").trim(); if(!text){ toast("空にするときは「削除」を使ってください"); return; } b.disabled=true; S.memoEdit=""; if(await memoPut({...m, text, at:nowIso()})) toast("保存しました"); memoRerender(); return; }
+  if(act==="pin" && m){ b.disabled=true; await memoPut({...m, pin:!m.pin}); memoRerender(); return; }
+  if(act==="task" && m){ const lines=m.text.split("\n"); openForm(null); F.title=lines[0].slice(0,80); F.memo=m.text; F.assignees=[S.me]; drawForm(); return; }
+  if(act==="del" && m){ confirmBox("このメモを削除しますか？元に戻せません。","削除する", async()=>{ try{ S.memos[S.me]=(S.memos[S.me]||[]).filter(x=>x.id!==m.id); await S.db.doc("memo/"+S.me+"/"+m.id).delete(); toast("削除しました"); }catch(err){ writeFail(err); } memoRerender(); }); return; }
+});
+document.addEventListener("keydown", e=>{ if(e.target && e.target.id==="memoNew" && e.key==="Enter" && (e.ctrlKey||e.metaKey) && !e.isComposing){ e.preventDefault(); memoAdd(); }
+  if(e.target && e.target.id==="memoEd" && e.key==="Enter" && (e.ctrlKey||e.metaKey) && !e.isComposing){ e.preventDefault(); const s=document.querySelector('[data-memo="save"]'); if(s) s.click(); } });
+document.addEventListener("input", e=>{ if(e.target && e.target.id==="memoQ"){ S.memoQ=e.target.value; const pos=e.target.selectionStart; memoRerender(); const q=$("#memoQ"); if(q){ q.focus(); try{ q.setSelectionRange(pos,pos); }catch(_){} } } });
+
 function viewRemind(){
   const me=S.me, today=todayStr();
   const mineOf=t=>(t.assignees||[]).includes(me);
