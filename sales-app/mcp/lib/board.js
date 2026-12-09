@@ -77,7 +77,9 @@ async function load(email, token, opts) {
   if (hit && Date.now() - hit.at < 60 * 1000 && !(opts && opts.fresh)) return hit;
   const sid = env('SHEET_ID');
   if (!sid) throw new Error('SHEET_ID が未設定です');
-  const [scr, main] = await Promise.all([script_(), batchGet_(token, sid, SHEETS)]);
+  // メンバーのシート（_sales_members）はまだ無いこともあるので、無ければ外して読み直す
+  const getMain = () => batchGet_(token, sid, SHEETS.concat(['_sales_members'])).catch(e => { if (e.message === 'auth') throw e; return batchGet_(token, sid, SHEETS); });
+  const [scr, main] = await Promise.all([script_(), getMain()]);
   const books = { [sid]: main };
   const admins = env('ADMINS').toLowerCase().split(/[,\s]+/);
   if (admins.includes(email)) {   // 管理者は CS タスクボードの数字も（読めなければ省く）

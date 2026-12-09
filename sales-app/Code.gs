@@ -83,8 +83,10 @@ function api(req) {
     case 'proposal': return proposal_(email, req);
     case 'notice':   return logSet_(req.id, 'status', 'done');
     case 'auto':     PropertiesService.getUserProperties().setProperty('autoAdopt', req.on ? '1' : ''); return {ok: true};
+    case 'autoFill': PropertiesService.getUserProperties().setProperty('noAutoFill', req.on ? '' : '1'); return {ok: true};   // スプシへの自動入力のオン・オフ（本人の分）
     case 'learnStyle': return learnStyle_(email);
     case 'sync':     return syncMine_(email, !!req.force);
+    case 'members': return membersAct_(email, req);
     case 'thanksDone': {   // お礼メールを Gmail などで送った場合に「送信済み」にする
       const t = table_(SH.deals); checkRow_(t, Number(req.row), req.company, '社名');
       logAdd_('mail', Number(req.row), req.company, 'お礼メール（ボードの外で送信）', '', email, '', { kind: 'thanks', manual: true, title: 'お礼メールを送信済みにした', src: 'ボード' });
@@ -166,12 +168,40 @@ function checkRow_(t, row, company, key) {
 function lock_(fn) { const l = LockService.getScriptLock(); l.waitLock(20000); try { return fn(); } finally { l.releaseLock(); } }
 
 /* ---------- 名前・権限 ---------- */
-function members_() { try { return JSON.parse(props_().getProperty('MEMBERS') || '[]'); } catch (e) { return []; } }
+/* メンバー（担当名とメール）：非表示シート「_sales_members」が大元。なければスクリプト プロパティ MEMBERS。
+ * 管理者は画面から変えると スクリプト プロパティ ADMINS に入る（シートは全員が編集できるので、管理者の権限はシートに置かない） */
+const MEMBERS_SHEET = '_sales_members';
+function members_() {
+  try {
+    const sh = ss_().getSheetByName(MEMBERS_SHEET);
+    if (sh) return sh.getDataRange().getDisplayValues().slice(1).map(r => ({ name: String(r[0]).trim(), email: String(r[1]).trim().toLowerCase() })).filter(m => m.name && m.email);
+  } catch (e) {}
+  try { return JSON.parse(props_().getProperty('MEMBERS') || '[]'); } catch (e) { return []; }
+}
+function admins_() { return String(props_().getProperty('ADMINS') || '').toLowerCase().split(/[,\s]+/).filter(Boolean); }
+function membersAct_(email, req) {
+  if (!me_(email).admin) throw new Error('メンバーの追加・変更は管理者だけです');
+  if (req.action === 'save') {
+    const list = (req.list || []).map(m => ({ name: staff_(m.name).slice(0, 20), email: String(m.email || '').trim().toLowerCase(), admin: !!m.admin }))
+      .filter((m, i, a) => m.email && /@writeup\.co\.jp$/.test(m.email) && a.findIndex(x => x.email === m.email) === i);   // 同じアドレスは1つに
+    if (!list.some(m => m.admin && m.email === email)) throw new Error('自分の管理者を外すことはできません（ほかの管理者に頼んでください）');
+    lock_(() => {
+      let sh = ss_().getSheetByName(MEMBERS_SHEET);
+      if (!sh) { sh = ss_().insertSheet(MEMBERS_SHEET); sh.hideSheet(); }
+      sh.clearContents();
+      const rows = [['担当名', 'メールアドレス']].concat(list.filter(m => m.name).map(m => [m.name, m.email]));
+      sh.getRange(1, 1, rows.length, 2).setValues(rows);
+      props_().setProperty('ADMINS', list.filter(m => m.admin).map(m => m.email).join(','));
+    });
+  }
+  const ad = admins_(), ms = members_(), out = ms.map(m => ({ name: m.name, email: m.email, admin: ad.indexOf(m.email) >= 0 }));
+  ad.filter(a => !ms.some(m => m.email === a)).forEach(a => out.push({ name: '', email: a, admin: true }));   // 担当名なしの管理者（北原さんなど）
+  return { list: out };
+}
 function me_(email) {
   const m = members_().find(x => String(x.email || '').toLowerCase() === email);
   const up = PropertiesService.getUserProperties();
-  const admins = String(props_().getProperty('ADMINS') || '').toLowerCase().split(/[,\s]+/).filter(Boolean);
-  return { email: email, name: m ? m.name : (up.getProperty('name') || ''), admin: admins.indexOf(email) >= 0, auto: !!up.getProperty('autoAdopt'), styled: !!up.getProperty('mailStyle') };
+  return { email: email, name: m ? m.name : (up.getProperty('name') || ''), admin: admins_().indexOf(email) >= 0, auto: !!up.getProperty('autoAdopt'), autoFill: up.getProperty('noAutoFill') !== '1', styled: !!up.getProperty('mailStyle') };
 }
 function setName_(email, name) {
   name = String(name || '').trim().slice(0, 20);
@@ -244,7 +274,7 @@ function load_(email) {
     });
   });
   // セミナー（開催日別）・申込日別の集客・商談日・アポを取った日
-  const agg = {}, daily = {}, mdays = {}, apo = {}, fails = {}, follow = [], maekaku = [];
+  const agg = {}, daily = {}, mdays = {}, apo = {}, fails = {}, follow = [], maekaku = [], people = {}, from60 = addDays_(today, -60);
   semRows.forEach(x => {
     const r = x.r, k = semKey_(sem.get(r, 'セミナー参加希望日')), part = sem.get(r, '参加有無').trim(), chase = sem.get(r, '追いかけ対応').trim();
     if (k) {
@@ -261,9 +291,13 @@ function load_(email) {
     const base = { row: x.row, company: sem.get(r, '会社名').trim() || '（会社名なし）', industry: clip_(sem.get(r, '業種'), 20), person: sem.get(r, 'ご担当者名').trim(), role: clip_(sem.get(r, '部署 / 役職'), 20), phone: sem.get(r, '電話番号').trim(), email: sem.get(r, 'メールアドレス').trim(), sem: k, intro: staff_(sem.get(r, '紹介元（名前）')) };
     if (k && k.slice(0, 10) <= today && part === '参加' && ['追いかけ済', '商談設定済'].indexOf(chase) < 0) follow.push(Object.assign({ status: chase || '未着手', last: clip_(sem.get(r, 'フォロー架電結果'), 120) }, base));
     const mk = sem.get(r, 'マエカク').trim();
+    // 開催回ごとの申込者（直近60日とこれから）。セミナーの画面で開催日を押すと出す
+    if (k && k.slice(0, 10) >= from60) (people[k] = people[k] || []).push({ company: base.company, person: base.person, role: base.role, industry: base.industry, phone: base.phone, email: base.email,
+      intro: sem.get(r, '紹介元（名前）').trim(), maekaku: mk, part: part, chase: chase, meet: isoOf_(sem.get(r, '商談獲得日')), comment: clip_(sem.get(r, 'コメント'), 80) });
     if (k && k.slice(0, 10) >= today && ['参加', 'キャンセル', '不参加'].indexOf(mk) < 0) maekaku.push(Object.assign({ status: mk || '未確認' }, base));
   });
   out.seminars = Object.keys(agg).sort().map(k => agg[k]);
+  out.semPeople = people;
   out.daily = daily; out.mdays = mdays; out.apo = apo; out.fails = fails; out.follow = follow; out.maekaku = maekaku;
   // 活動入力
   const act = table_(SH.act, '日付'), am = {}, docCol = Object.keys(act.col).find(k => /^AIバード資料送付/.test(k)) || 'AIバード資料送付数';
@@ -541,6 +575,7 @@ function syncDrive_(email, t, logs, byKey) {
   const have = {}; logs.filter(l => l.type === 'minutes').forEach(l => { have[l.extra.fileId + ':' + l.row] = 1; });
   const since = new Date(Date.now() - 14 * 864e5).toISOString();
   const q = "mimeType = 'application/vnd.google-apps.document' and trashed = false and modifiedDate > '" + since + "' and (" + MINUTES_WORDS.map(w => "title contains '" + w + "'").join(' or ') + ')';
+  const autoFill = up.getProperty('noAutoFill') !== '1';   // オフのときはスプシに書かず、リンクだけ付ける
   // ① 名前に「議事録」などが入った文書（本文も見る） ② 直近3日の文書で、名前に社名が入ったもの（名前だけ見る）
   const lists = [[DriveApp.searchFiles(q), 40, true],
     [DriveApp.searchFiles("mimeType = 'application/vnd.google-apps.document' and trashed = false and modifiedDate > '" + new Date(Date.now() - 3 * 864e5).toISOString() + "'"), 100, false]];
@@ -562,14 +597,14 @@ function syncDrive_(email, t, logs, byKey) {
     if (!deal || have[id + ':' + deal.row]) continue;
     const url = f.getUrl();
     lock_(() => {
-      if (deal.empty && text.trim()) {
+      if (autoFill && deal.empty && text.trim()) {
         const fresh = table_(SH.deals); checkRow_(fresh, deal.row, deal.company, '社名');
         if (!fresh.get(fresh.v[deal.row - 1], '商談議事録').trim()) setCell_(fresh, deal.row, '商談議事録', ('【ドライブから取り込み】' + title + '\n' + url + '\n\n' + text).slice(0, 40000));
       }
       logAdd_('minutes', deal.row, deal.company, title, '', email, '', { url: url, fileId: id, title: '議事録をドライブから取り込み', src: 'ドライブ' });
     });
     have[id + ':' + deal.row] = 1; n++;
-    if (deal.empty && text.trim()) {
+    if (autoFill && deal.empty && text.trim()) {
       deal.empty = false;
       const open = logs.some(l => l.type === 'proposal' && l.row === deal.row && l.company === deal.company && l.status === 'open');
       if (!open && proposed < 3) { proposed++; try { propose_(email, { row: deal.row, company: deal.company }, true); } catch (e) { console.warn('propose ' + e); } }
@@ -684,7 +719,8 @@ function propose_(email, req, quiet) {
   if (!r || !r.text) { if (quiet) return null; throw new Error('AIの設定がないため提案できません'); }
   const due = /^\d{4}-\d{2}-\d{2}$/.test(r.due || '') ? r.due : addBiz_(today_(), 3);
   const id = logAdd_('proposal', row, c.company, String(r.text).slice(0, 120), due, email, 'open', { by: r.__by });
-  if (PropertiesService.getUserProperties().getProperty('autoAdopt')) proposal_(email, { id: id, action: 'adopt' });
+  const upp = PropertiesService.getUserProperties();
+  if (upp.getProperty('autoAdopt') && upp.getProperty('noAutoFill') !== '1') proposal_(email, { id: id, action: 'adopt' });
   return { ok: true, id: id };
 }
 function proposal_(email, req) {

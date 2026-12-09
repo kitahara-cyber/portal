@@ -279,11 +279,12 @@ function proposalSection(ids, inDetail) {
 
 function viewToday() {
   const mine = DATA.deals.filter(d => mineOf(d) && isOpen(d));
-  const due = mine.filter(d => d.na && d.due && d.due <= TODAY).sort((a, b) => a.due < b.due ? -1 : 1);
+  const due = mine.filter(d => d.na && d.due && d.due <= TODAY).sort((a, b) => prio(b) - prio(a));
+  const top = due.filter(d => prio(d) >= PRIO_TOP);
   const blank = mine.filter(d => !d.na);
   const thanks = DATA.deals.filter(d => mineOf(d) && d.thanks === 'draft');
   const over = due.filter(d => d.due < TODAY).length;
-  const dueRows = due.filter(kindOk).map(d => `<div class="row">${rk(d.rank, d.yomi)}
+  const dueRows = due.filter(kindOk).filter(d => !S.onlyTop || prio(d) >= PRIO_TOP).map(d => `<div class="row" ${prio(d) >= PRIO_TOP ? 'style="border-left:4px solid var(--red);padding-left:10px"' : ''}>${rk(d.rank, d.yomi)}${prio(d) >= PRIO_TOP ? '<span class="tag" style="background:#FCE8E6;color:#C5221F">優先</span>' : ''}
       <div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button> ${kindTag(d)}<div class="na">${esc(d.na)}</div>${d.dueRaw ? `<div class="small">スプシの次回アクション日：${esc(d.dueRaw)}</div>` : ''}</div>
       ${S.editDue === d.id ? `<input type="date" value="${d.due}" data-chg="due" data-id="${d.id}" aria-label="新しい期限">` : dueHtml(d)}
       <button type="button" class="btn" data-act="mail-new" data-kind="follow" data-id="${d.id}">メールを作る</button>
@@ -311,7 +312,9 @@ function viewToday() {
       <div class="kpi"><div class="k">次回アクション未記入</div><div class="v" style="color:var(--amber)">${blank.length}</div></div>
       <div class="kpi"><div class="k">担当の進行中案件</div><div class="v">${mine.length}</div></div>
     </div>
-    <section class="sec"><div class="sec-h"><h2>期限切れ・今日が期限</h2><p>スプシ「商談議事録」の次回アクション日と内容から出しています。種類は次回アクション内容から自動で分けています。</p></div>${kindChips(due)}${dueRows}</section>
+    <section class="sec"><div class="sec-h"><h2>期限切れ・今日が期限</h2><p>優先度の高い順（ヨミ・受注金額・遅れた日数・種類から自動で点数化）。種類は次回アクション内容から自動で分けています。</p></div>
+      <div class="tools" style="margin:0 0 8px"><b>${due.length}件のうち、優先して対応：<span class="red">${top.length}件</span></b><button type="button" class="btn sm ${S.onlyTop ? 'on' : ''}" data-act="only-top">${S.onlyTop ? 'すべて表示' : '優先だけ表示'}</button></div>
+      ${kindChips(due)}${dueRows}</section>
     <section class="sec warn"><div class="sec-h"><h2>次回アクション未記入</h2><p>書くとスプシにも入ります。日付が空なら確度ごとの日数で入ります（A 3営業日・B 7・C 14・長期とネタ 30日）。</p></div>${blankRows}</section>
     <section class="sec"><div class="sec-h"><h2>お礼メール</h2></div>${thanksRows}</section>
   </div>`;
@@ -329,6 +332,13 @@ const NA_KINDS = [
   { k: 'check', label: '社内確認・回答', c: '#5F6368', re: /社内|確認|開発|回答|報告|協議|検討/ },
 ];
 const NA_OTHER = { k: 'other', label: 'その他', c: '#BDC1C6' };
+// 期限切れ・今日の次回アクションの優先度（自動）：ヨミ・金額・遅れた日数・種類で点数をつける
+const RANK_W = { A: 40, B: 28, C: 12, 長期: 4, ネタ: 2, 未設定: 8 }, KIND_W = { meeting: 10, schedule: 10, onboard: 12, call: 6, send: 6, event: 3, check: 4, wait: -6, other: 0 };
+function prio(d) {
+  const k = naKind(d), late = d.due ? Math.max(0, daysSince(d.due)) : 0;
+  return (RANK_W[d.rank] || 0) + Math.min(20, amt(d.amount) / 25) + Math.min(14, late) + (k ? KIND_W[k.k] || 0 : 0);
+}
+const PRIO_TOP = 40;   // この点以上を「優先して対応」に出す
 function naKind(d) {
   if (!d.na) return null;
   // 「受注後の立ち上げ」は受注の案件だけ（キックオフは別）
@@ -469,6 +479,14 @@ function viewTeiryo() {
   </div>`;
 }
 
+function semPeopleTable(k) {
+  const l = (DATA.semPeople || {})[k] || [];
+  const st = p => p.part === '参加' ? '<span class="green">参加</span>' : p.part === '不参加' ? '<span class="red">不参加</span>' : p.maekaku ? esc('マエカク：' + p.maekaku) : '<span class="amber">未確認</span>';
+  return `<div style="margin:6px 0 12px"><b>${md(k.slice(0, 10))}（${wd(k.slice(0, 10))}） ${esc(k.slice(11))} の回 ・ ${l.length}名</b>
+    <div class="scroll"><table style="margin-top:6px"><thead><tr><th>会社名</th><th>ご担当者</th><th>部署・役職</th><th>業種</th><th>電話</th><th>メール</th><th>紹介元</th><th>参加</th><th>追いかけ</th></tr></thead><tbody>
+    ${l.map(p => `<tr><td>${esc(p.company)}</td><td>${esc(p.person)}</td><td>${esc(p.role)}</td><td>${esc(p.industry)}</td><td>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>` : ''}</td><td>${esc(p.email)}</td><td>${esc(p.intro)}</td><td>${st(p)}</td><td>${esc(p.chase)}${p.meet ? '<br><span class="small">商談 ' + md(p.meet) + '</span>' : ''}</td></tr>`).join('')}
+    </tbody></table></div></div>`;
+}
 function viewSeminar() {
   const all = DATA.seminars, ym = TODAY.slice(0, 7), unit = S.semUnit || 'day';
   const mon = all.filter(s => s.at.slice(0, 7) === ym), past = mon.filter(s => s.at.slice(0, 10) < TODAY);
@@ -488,8 +506,11 @@ function viewSeminar() {
   else { if (S.semFilter === 'recent') list = list.filter(x => x.k >= recentFrom && x.k <= curKey); list.sort((a, b) => a.k < b.k ? 1 : -1); }
   const label = x => unit === 'month' ? `${x.k.slice(0, 4)}年${+x.k.slice(5)}月` : unit === 'week' ? `${md(x.k)}（月）〜${md(addDays(x.k, 6))}（日）` : `${md(x.k)}（${wd(x.k)}）<span class="small"> ${x.times.sort().join('・')}</span>`;
   const rows = list.map(x => { const w = v => x.apps ? (v / x.apps * 100) + '%' : '0';
-    return `<tr class="${x.k === curKey ? 'today' : ''}"><td>${label(x)}</td>${unit === 'day' ? '' : `<td class="n">${x.n}</td>`}<td class="n">${x.apps}</td><td class="n">${x.attend}</td><td class="n">${x.absent}</td><td class="n">${x.unknown}</td><td class="n">${x.papps ? pct(x.pattend, x.papps) : '—'}</td><td class="n">${x.meet}</td>
-      <td><div class="bar" aria-hidden="true"><span class="b-att" style="width:${w(x.attend)}"></span><span class="b-abs" style="width:${w(x.absent)}"></span><span class="b-unk" style="width:${w(x.unknown)}"></span></div></td></tr>`; }).join('')
+    const ppl = unit === 'day' ? Object.keys(DATA.semPeople || {}).filter(k => k.slice(0, 10) === x.k).sort() : [];
+    const opened = S.semOpen === x.k;
+    return `<tr class="${x.k === curKey ? 'today' : ''}"><td>${label(x)}${ppl.length ? ` <button type="button" class="btn sm ${opened ? 'on' : ''}" data-act="sem-open" data-k="${x.k}">${opened ? '閉じる' : '参加者を見る'}</button>` : ''}</td>${unit === 'day' ? '' : `<td class="n">${x.n}</td>`}<td class="n">${x.apps}</td><td class="n">${x.attend}</td><td class="n">${x.absent}</td><td class="n">${x.unknown}</td><td class="n">${x.papps ? pct(x.pattend, x.papps) : '—'}</td><td class="n">${x.meet}</td>
+      <td><div class="bar" aria-hidden="true"><span class="b-att" style="width:${w(x.attend)}"></span><span class="b-abs" style="width:${w(x.absent)}"></span><span class="b-unk" style="width:${w(x.unknown)}"></span></div></td></tr>
+      ${opened ? `<tr><td colspan="8" style="background:#F8F9FB">${ppl.map(k => semPeopleTable(k)).join('')}</td></tr>` : ''}`; }).join('')
     || `<tr><td colspan="${unit === 'day' ? 8 : 9}" class="small">該当する回はありません</td></tr>`;
   const tot = list.reduce((a, x) => { ['n', 'apps', 'attend', 'absent', 'unknown', 'meet', 'papps', 'pattend'].forEach(f => a[f] += x[f]); return a; }, { n: 0, apps: 0, attend: 0, absent: 0, unknown: 0, meet: 0, papps: 0, pattend: 0 });
   const totRow = list.length > 1 ? `<tr class="total"><td>合計（表示中）</td>${unit === 'day' ? '' : `<td class="n">${tot.n}</td>`}<td class="n">${tot.apps}</td><td class="n">${tot.attend}</td><td class="n">${tot.absent}</td><td class="n">${tot.unknown}</td><td class="n">${tot.papps ? pct(tot.pattend, tot.papps) : '—'}</td><td class="n">${tot.meet}</td><td></td></tr>` : '';
@@ -563,6 +584,23 @@ function salesCard() {
       </tbody></table></div>
       <div class="small" style="margin-top:6px">金額は「MAX：432／MINI：259.2」のように複数あるときは最初（MAX）の数字で数えています。</div></section>`;
 }
+// メンバー（ボードを使う人）の追加・変更（管理者だけ）
+function membersCard() {
+  if (!S.mem) { S.mem = { loading: true, list: [] }; api({ op: 'members' }).then(r => { S.mem = { list: r.list }; render(); }).catch(e => { S.mem = { list: [], err: String(e.message || e) }; render(); }); }
+  const m = S.mem;
+  if (m.loading) return '<section class="sec"><div class="sec-h"><h2>メンバー</h2></div><div class="small">読み込み中…</div></section>';
+  return `<section class="sec"><div class="sec-h"><h2>メンバー（このボードを使う人）</h2><p>ここに入れた人は、ボードを開くとその担当名で「今日やること」などが出ます。管理者にすると、この管理ボードと全員の受信が見られます。writeup.co.jp のアドレスだけ登録できます。</p></div>
+    ${m.err ? `<p class="red">${esc(m.err)}</p>` : ''}
+    <div class="scroll"><table><thead><tr><th>担当名（スプシの「担当」と同じ書き方）</th><th>メールアドレス</th><th>管理者</th><th></th></tr></thead><tbody>
+      ${m.list.map((x, i) => `<tr><td><input type="text" data-mem="${i}" data-f="name" value="${esc(x.name)}" placeholder="例：金﨑（管理者だけの人は空でOK）" style="width:100%"></td>
+        <td><input type="email" data-mem="${i}" data-f="email" value="${esc(x.email)}" placeholder="name@writeup.co.jp" style="width:100%"></td>
+        <td style="text-align:center"><input type="checkbox" data-mem="${i}" data-f="admin" ${x.admin ? 'checked' : ''} aria-label="管理者"></td>
+        <td><button type="button" class="btn sm" data-act="mem-del" data-n="${i}">削除</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="tools" style="margin-top:10px"><button type="button" class="btn" data-act="mem-add">＋ メンバーを追加</button><button type="button" class="btn p" data-act="mem-save">保存</button></div>
+    <div class="small" style="margin-top:6px">追加した人には、ボードの URL を送ってください。初めて開くときに Google の許可が出ます（AI 連携の「自分」は、次の公開し直しのときに反映されます）。</div></section>`;
+}
+function memRead() { document.querySelectorAll('[data-mem]').forEach(el => { const x = S.mem.list[+el.dataset.mem]; if (x) x[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); }
 function viewAdmin() {
   const head = DATA.monthlyHead, cur = DATA.monthly[TODAY.slice(0, 7)] || [];
   const mv = k => cur[head.indexOf(k)] || '—';
@@ -585,6 +623,7 @@ function viewAdmin() {
       ${csCard()}
     </div>
     ${salesCard()}
+    ${membersCard()}
     <section class="sec"><div class="sec-h"><h2>止まっている案件（A・Bヨミで商談から14日以上）</h2></div>
       ${stalled.map(d => `<div class="row">${rk(d.rank, d.yomi)}<div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button><div class="na">${esc(d.na || '次回アクション未記入')}</div></div><span class="small">担当 ${esc(d.owner)} ・ 商談 ${md(d.date)}（${daysSince(d.date)}日前）</span></div>`).join('') || '<div class="empty">ありません</div>'}</section>
     ${DATA.cs && DATA.cs.overdueList && DATA.cs.overdueList.length ? `<section class="sec"><div class="sec-h"><h2>CS：期限切れのタスク（古い順）</h2></div>${DATA.cs.overdueList.map(t => `<div class="row"><div class="grow"><b>${esc(t.title)}</b></div><span class="small">${esc(t.who || '担当なし')} ・ <span class="red">${md(t.due)}</span></span></div>`).join('')}</section>` : ''}
@@ -621,6 +660,9 @@ function viewConnect() {
     <section class="box"><h2>メールの書き方を覚える</h2>
       <p class="na">送信済みメール（社外あて・最近90日の数件）から書き方の特徴をまとめて覚え、下書きをその書き方で作ります。メールの本文は保存しません。</p>
       <div class="tools"><button type="button" class="btn p" data-act="style">${me().styled ? '覚え直す' : '書き方を覚える'}</button><span class="small">${me().styled ? '覚えた書き方で下書きを作っています' : 'まだ覚えていません'}</span></div></section>
+    <section class="box"><h2>スプシへの自動入力</h2>
+      <label class="ck"><input type="checkbox" data-chg="autofill" ${me().autoFill !== false ? 'checked' : ''}>議事録などからスプシ（商談議事録）に自動で書き込む</label>
+      <p class="small" style="margin:8px 0 0">オフにすると、ドライブの議事録はリンクを付けるだけになり、スプシには自分で入力できます（AI の提案の自動採用も止まります）。自分の分だけに効きます。</p></section>
     <section class="box"><h2>AI の提案の扱い</h2>
       <label class="ck"><input type="checkbox" data-chg="auto" ${me().auto ? 'checked' : ''}>議事録からの提案を自動で採用する（自分の案件だけ）</label>
       <p class="small" style="margin:8px 0 0">オフのときは「今日やること」に提案が出て、採用・不採用を自分で選びます。</p></section>
@@ -726,9 +768,14 @@ document.addEventListener('click', e => {
       try { navigator.clipboard.writeText(ta.value).then(done, () => { document.execCommand('copy'); done(); }); } catch (_) { document.execCommand('copy'); done(); } return; }
     case 'sem': S.semFilter = t.dataset.k; break;
     case 'semunit': S.semUnit = t.dataset.k; break;
+    case 'sem-open': S.semOpen = S.semOpen === t.dataset.k ? null : t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
     case 'sync': syncNow(true); return;
     case 'kind': S.kindFilter = t.dataset.k || ''; break;
+    case 'only-top': S.onlyTop = !S.onlyTop; break;
+    case 'mem-add': memRead(); S.mem.list.push({ name: '', email: '', admin: false }); break;
+    case 'mem-del': memRead(); S.mem.list.splice(+t.dataset.n, 1); break;
+    case 'mem-save': memRead(); api({ op: 'members', action: 'save', list: S.mem.list }).then(r => { S.mem = { list: r.list }; toast('メンバーを保存しました'); reload(true); }).catch(e => toast('保存できませんでした：' + String(e.message || e).replace(/^Error: /, ''))); return;
     case 'thanks-done': act({ op: 'thanksDone', row: d.id, company: d.company }, `${d.company} のお礼メールを送信済みにしました`); return;
     case 'mcp-copy': { const el = $('mcp-url'); el.select(); try { navigator.clipboard.writeText(MCP_URL).then(() => toast('URL をコピーしました'), () => { document.execCommand('copy'); toast('URL をコピーしました'); }); } catch (_) { document.execCommand('copy'); toast('URL をコピーしました'); } return; }
     case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
@@ -748,6 +795,7 @@ document.addEventListener('change', e => {
   if (k === 'viewas') { S.viewAs = t.value; S.ownerFilter = 'me'; render(); }
   if (k === 'due') { S.editDue = null; act(dealReq(d, { due: t.value }), `期限を ${md(t.value)} にしました`); }
   if (k === 'rank' && t.value) act(dealReq(d, { yomi: t.value }), `ヨミを「${t.value}」にしました。スプシにも入りました`);
+  if (k === 'autofill') act({ op: 'autoFill', on: t.checked }, t.checked ? 'スプシへの自動入力をオンにしました' : 'スプシへの自動入力をオフにしました。スプシは自分で入力できます');
   if (k === 'auto') act({ op: 'auto', on: t.checked }, t.checked ? '自動採用をオンにしました' : '自動採用をオフにしました');
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && (S.mail || S.copy)) { S.mail = null; S.copy = null; render(); } });
