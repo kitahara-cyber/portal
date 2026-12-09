@@ -599,9 +599,14 @@ function checkBounces_(email, logs) {
 function notifySlack_(text) {
   const p = props_(), hook = p.getProperty('SLACK_WEBHOOK_URL'), token = p.getProperty('SLACK_BOT_TOKEN'), ch = p.getProperty('SLACK_CHANNEL');
   try {
-    if (hook) UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json; charset=utf-8', muteHttpExceptions: true, payload: JSON.stringify({ text: text }) });
+    if (hook) { const r = UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json; charset=utf-8', muteHttpExceptions: true, payload: JSON.stringify({ text: text }) }); if (r.getResponseCode() !== 200) console.warn('slack ' + r.getResponseCode() + ' ' + r.getContentText()); }
     else if (token && ch) UrlFetchApp.fetch('https://slack.com/api/chat.postMessage', { method: 'post', contentType: 'application/json; charset=utf-8', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + token }, payload: JSON.stringify({ channel: ch, text: text }) });
   } catch (e) { console.warn('slack ' + e); }
+}
+/** Slack の通知先の確認用（エディタから実行） */
+function testSlack() {
+  notifySlack_('✅ セルコン 見込みボードからのテスト通知です。\nこれからここに「AI が下書きした追いかけメール」と「アドレスエラー」の通知が届きます。');
+  Logger.log(props_().getProperty('SLACK_WEBHOOK_URL') ? '送りました（Slack を確認してください）' : 'SLACK_WEBHOOK_URL が入っていません');
 }
 /** 本人の送信済みメールから書き方の特徴をまとめて覚える（下書きに使う） */
 function learnStyle_(email) {
