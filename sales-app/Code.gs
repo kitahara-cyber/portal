@@ -639,7 +639,44 @@ function dailyNotify() {
   });
   parts.push('', 'ボード：' + boardUrl_() + '?v=today');
   notifySlack_(parts.join('\n'));
+  try { calendarBlocks_(byOwner, today); } catch (e) { console.warn('calendar ' + e); }
 }
+/* ---------- Google カレンダー：期限切れを片付ける時間を、担当者にカレンダー招待で入れる ----------
+ * 毎朝の通知と一緒に動く。予定は専用カレンダー「セルコン 見込みボード」に作り、担当者をゲストに招待する。
+ * 時間は 9:00〜10:00（埋まっていれば 19:00〜20:00）。担当者の予定が見られないときは 9:00〜10:00。期限切れが0件の人には入れない。 */
+const CAL_NAME = 'セルコン 見込みボード', CAL_SLOTS = [[9, 10], [19, 20]];
+function boardCal_() {
+  const id = props_().getProperty('CAL_ID');
+  let cal = id ? CalendarApp.getCalendarById(id) : null;
+  if (!cal) { cal = CalendarApp.createCalendar(CAL_NAME, { summary: '見込みボードが自動で入れる「期限切れ処理」の予定', timeZone: TZ }); props_().setProperty('CAL_ID', cal.getId()); }
+  return cal;
+}
+function calendarBlocks_(byOwner, today) {
+  if (props_().getProperty('CAL_OFF') === '1') return;
+  if (props_().getProperty('CAL_DAY') === today) return;          // 1日1回
+  props_().setProperty('CAL_DAY', today);
+  const mails = {}; members_().forEach(m => { mails[m.name] = m.email; });
+  const cal = boardCal_(), at = (h) => new Date(today + 'T' + ('0' + h).slice(-2) + ':00:00+09:00');
+  Object.keys(byOwner).forEach(o => {
+    const x = byOwner[o], to = mails[o];
+    if (!to || !x.over.length) return;
+    // 担当者の予定が見られれば、空いている枠を選ぶ
+    let slot = CAL_SLOTS[0];
+    try {
+      const their = CalendarApp.getCalendarById(to);
+      if (their) slot = CAL_SLOTS.find(s => !their.getEvents(at(s[0]), at(s[1])).some(e => !e.isAllDayEvent())) || null;
+    } catch (e) {}
+    if (!slot) return;
+    const list = x.over.slice().sort((a, b) => (NOTIFY_RANK[a.rank] ?? 9) - (NOTIFY_RANK[b.rank] ?? 9) || (a.due < b.due ? -1 : 1));
+    const desc = ['見込みボードの期限切れの次回アクションです（ヨミの高い順）。この時間でまとめて片付けましょう。', '']
+      .concat(list.slice(0, 15).map(d => '・' + d.company + '（' + d.yomi + '・' + d.due.slice(5).replace('-', '/') + '）' + clip_(d.na, 60)))
+      .concat(list.length > 15 ? ['ほか ' + (list.length - 15) + '件'] : [], ['', 'ボード：' + boardUrl_() + '?v=today']).join('\n');
+    cal.createEvent('【見込みボード】期限切れ処理（' + x.over.length + '件）', at(slot[0]), at(slot[1]), { description: desc, guests: to, sendInvites: true });
+  });
+}
+/** カレンダー招待を止める・再開する（エディタから実行） */
+function calendarOff() { props_().setProperty('CAL_OFF', '1'); Logger.log('カレンダー招待を止めました'); }
+function calendarOn() { props_().deleteProperty('CAL_OFF'); Logger.log('カレンダー招待を再開しました'); }
 /** 毎朝の通知を入れる（エディタから一度だけ実行。平日 8時台に dailyNotify が動く） */
 function setupDailyNotify() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'dailyNotify').forEach(t => ScriptApp.deleteTrigger(t));
