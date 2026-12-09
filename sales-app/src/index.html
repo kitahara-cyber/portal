@@ -196,7 +196,7 @@ function nav() {
   return `<nav class="side" aria-label="メニュー">
     <div class="brand">セルコン 見込みボード</div>
     <div class="src">スプシ【AIOマスター】と同期</div>
-    ${me().admin ? `<div class="navgroup">管理者</div>${item('admin', '管理ボード（全チーム）')}` : ''}
+    ${canBoss() ? `<div class="navgroup">管理者</div>${item('boss', BOSS.label)}${me().admin ? item('admin', '管理ボード（全チーム）') : ''}` : ''}
     <div class="navgroup">毎日</div>
     ${item('today', '今日やること', DATA.notices.length ? `<span class="badge">${DATA.notices.length}</span>` : '')}
     ${item('board', '見込みボード')}
@@ -666,11 +666,48 @@ function membersCard() {
     <div class="small" style="margin-top:6px;line-height:1.7">追加のしかた：「＋ メンバーを追加」→ 担当名とメールを入れる →「保存」→「招待メール」を押す（ボードの URL とはじめ方が、自分の Gmail から届きます）。URL は writeup.co.jp の人なら誰でも開けるので、Slack で URL を送っても大丈夫です。</div></section>`;
 }
 function memRead() { document.querySelectorAll('[data-mem]').forEach(el => { const x = S.mem.list[+el.dataset.mem]; if (x) x[el.dataset.f] = el.type === 'checkbox' ? el.checked : el.value.trim(); }); }
+// 小口さんのページ：セルコン全体の数字（着地見込み・チーム合計・担当別・止まっている案件）を1枚に。小口さん本人と管理者が見られる
+const BOSS = { id: 'koguchi', label: '小口さんのページ' };
+const isBoss = () => String(me().email || '').split('@')[0] === BOSS.id;
+const canBoss = () => isBoss() || me().admin;
+function bossOwners() {
+  const ym = TODAY.slice(0, 7), sm = l => sum(l.map(d => amt(d.amount)));
+  const names = staffNames().concat(DATA.deals.some(d => d.owner === '未設定') ? ['未設定'] : []);
+  return names.map(n => {
+    const mine = DATA.deals.filter(d => d.owner === n), open = mine.filter(isOpen), by = r => mine.filter(d => d.rank === r);
+    const up = mine.filter(d => ['受注', 'A', 'B'].includes(d.rank));
+    return { n, won: by('受注'), a: by('A'), b: by('B'), up, upM: sm(up), meet: mine.filter(d => d.date && d.date.slice(0, 7) === ym && d.date <= TODAY).length,
+      over: open.filter(d => dueState(d) === 'over').length, blank: open.filter(d => dueState(d) === 'blank').length, open: open.length, sm };
+  }).filter(x => x.up.length || x.open || x.meet);
+}
+function viewBoss() {
+  const rows = bossOwners(), cell = (l, sm) => l.length ? `${l.length}件<div class="small">${man(sm(l))}</div>` : '<span class="small">—</span>';
+  const tot = k => sum(rows.map(x => typeof x[k] === 'number' ? x[k] : x[k].length));
+  const open = DATA.deals.filter(isOpen), stalled = open.filter(d => d.date && daysSince(d.date) >= 14 && ['A', 'B'].includes(d.rank)).sort((a, b) => daysSince(b.date) - daysSince(a.date));
+  const hot = open.filter(d => ['A', 'B'].includes(d.rank) && d.due && d.due >= TODAY && d.due <= addDays(TODAY, 7)).sort((a, b) => a.due < b.due ? -1 : 1);
+  const dealRow = (d, right) => `<div class="row">${rk(d.rank, d.yomi)}<div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button><div class="na">${kindTag(d)} ${esc(d.na || '次回アクション未記入')}</div></div><span class="small" style="text-align:right">担当 ${esc(d.owner)}${d.amount ? ' ・ ' + man(amt(d.amount)) : ''}<br>${right}</span></div>`;
+  return `<div class="wrap">
+    <div class="head"><div><div class="eyebrow">セルコン全体の数字 ・ スプシ「商談議事録」「月次集計」「セミナー申込フォーム」から</div><h1>${BOSS.label}</h1></div>
+      <div class="tools"><button type="button" class="btn" data-act="nav" data-v="board">見込みボード</button><button type="button" class="btn" data-act="nav" data-v="teiryo">定量</button><button type="button" class="btn" data-act="nav" data-v="seminar">セミナー</button></div></div>
+    ${teamAmount()}
+    ${salesCard()}
+    <section class="sec"><div class="sec-h"><h2>担当別</h2><p>担当名を押すと、その人の見込みボードを開きます。金額は受注金額（万円、幅があるときは MAX）。</p></div>
+      <div class="scroll"><table><thead><tr><th>担当</th><th class="n">受注</th><th class="n">Aヨミ</th><th class="n">Bヨミ</th><th class="n">Bヨミ以上の合計</th><th class="n">今月の商談</th><th class="n">期限切れ</th><th class="n">次回アクション未記入</th></tr></thead><tbody>
+        ${rows.map(x => `<tr><td><button type="button" class="link" data-act="boss-owner" data-n="${esc(x.n)}">${esc(x.n)}</button></td><td class="n">${cell(x.won, x.sm)}</td><td class="n">${cell(x.a, x.sm)}</td><td class="n">${cell(x.b, x.sm)}</td>
+          <td class="n"><b>${x.up.length ? man(x.upM) : '—'}</b></td><td class="n">${x.meet || '—'}</td><td class="n ${x.over ? 'red' : ''}">${x.over || '—'}</td><td class="n ${x.blank ? 'amber' : ''}">${x.blank || '—'}</td></tr>`).join('')}
+        <tr class="total"><td>合計</td><td class="n">${tot('won')}件</td><td class="n">${tot('a')}件</td><td class="n">${tot('b')}件</td><td class="n"><b>${man(tot('upM'))}</b></td><td class="n">${tot('meet')}</td><td class="n">${tot('over')}</td><td class="n">${tot('blank')}</td></tr>
+      </tbody></table></div>
+      <div class="small" style="margin-top:6px">担当はスプシの「担当」列、空ならセミナー申込の「アポ獲得担当」などから推定しています。</div></section>
+    <section class="sec"><div class="sec-h"><h2>この1週間に動く A・Bヨミ（次回アクション日が今日〜${md(addDays(TODAY, 7))}）</h2></div>
+      ${hot.map(d => dealRow(d, `次回 ${md(d.due)}`)).join('') || '<div class="empty">ありません</div>'}</section>
+    <section class="sec"><div class="sec-h"><h2>止まっている案件（A・Bヨミで商談から14日以上）</h2></div>
+      ${stalled.map(d => dealRow(d, `商談 ${md(d.date)}（${daysSince(d.date)}日前）${dueState(d) === 'over' ? ' ・ <span class="red">期限切れ</span>' : dueState(d) === 'blank' ? ' ・ <span class="amber">未記入</span>' : ''}`)).join('') || '<div class="empty">ありません</div>'}</section>
+  </div>`;
+}
 function viewAdmin() {
   const head = DATA.monthlyHead, cur = DATA.monthly[TODAY.slice(0, 7)] || [];
   const mv = k => cur[head.indexOf(k)] || '—';
   const open = DATA.deals.filter(isOpen), c = r => open.filter(d => r.includes(d.rank)).length;
-  const stalled = open.filter(d => d.date && daysSince(d.date) >= 14 && ['A', 'B'].includes(d.rank));
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">管理者だけ ・ A・B・CS のボードをまとめて表示</div><h1>管理ボード（全チーム）</h1></div></div>
     <div class="three">
@@ -687,10 +724,8 @@ function viewAdmin() {
       <section class="box"><h2>もう一方のチーム</h2><p class="na">別のボードとして独立。大元のスプシをもらったら、ここに同じ形で出します。</p><span class="tag">未接続</span></section>
       ${csCard()}
     </div>
-    ${salesCard()}
+    <section class="sec"><div class="sec-h"><h2>セルコンの数字</h2><p>着地見込み・受注とヨミ・担当別・止まっている案件は「${BOSS.label}」にまとめました。</p></div><div class="tools" style="margin:0 18px 16px"><button type="button" class="btn p" data-act="nav" data-v="boss">${BOSS.label}を開く</button></div></section>
     ${membersCard()}
-    <section class="sec"><div class="sec-h"><h2>止まっている案件（A・Bヨミで商談から14日以上）</h2></div>
-      ${stalled.map(d => `<div class="row">${rk(d.rank, d.yomi)}<div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button><div class="na">${esc(d.na || '次回アクション未記入')}</div></div><span class="small">担当 ${esc(d.owner)} ・ 商談 ${md(d.date)}（${daysSince(d.date)}日前）</span></div>`).join('') || '<div class="empty">ありません</div>'}</section>
     ${DATA.cs && DATA.cs.overdueList && DATA.cs.overdueList.length ? `<section class="sec"><div class="sec-h"><h2>CS：期限切れのタスク（古い順）</h2></div>${DATA.cs.overdueList.map(t => `<div class="row"><div class="grow"><b>${esc(t.title)}</b></div><span class="small">${esc(t.who || '担当なし')} ・ <span class="red">${md(t.due)}</span></span></div>`).join('')}</section>` : ''}
     ${Object.keys(DATA.fails).length ? `<section class="sec alert"><div class="sec-h"><h2>スプシのメール自動送信で失敗が出ています</h2><p>申込フォームの自動メールの欄に「送信失敗」が入っている件数です。</p></div>
       ${Object.entries(DATA.fails).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="row"><div class="grow"><b>${esc(k)}</b></div><span class="red">${n}件</span></div>`).join('')}</section>` : ''}
@@ -777,10 +812,11 @@ function render() {
   const app = $('app');
   if (S.loading && !DATA) { app.innerHTML = '<main style="padding:40px" class="na">スプシを読み込んでいます…</main>'; return; }
   if (S.error && !DATA) { app.innerHTML = `<main style="padding:40px"><h1>読み込めませんでした</h1><p class="na">${esc(S.error)}</p><button type="button" class="btn p" data-act="reload">もう一度</button></main>`; return; }
-  if (!me().name && !me().admin) { app.innerHTML = namePicker(); return; }
-  if (me().admin && S.viewAs === null && !me().name) { S.viewAs = ''; if (S.view === 'today' && !(window.__GAS && window.__GAS.view)) S.view = 'admin'; }
-  if (S.view === 'admin' && !me().admin) S.view = 'today';
-  const v = { today: viewToday, board: viewBoard, detail: viewDetail, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, connect: viewConnect }[S.view] || viewToday;
+  if (!me().name && !me().admin && !isBoss()) { app.innerHTML = namePicker(); return; }
+  if (me().admin && S.viewAs === null && !me().name) { S.viewAs = ''; if (S.view === 'today' && !(window.__GAS && window.__GAS.view)) S.view = isBoss() ? 'boss' : 'admin'; }
+  if (S.view === 'admin' && !me().admin) S.view = canBoss() ? 'boss' : 'today';
+  if (S.view === 'boss' && !canBoss()) S.view = 'today';
+  const v = { today: viewToday, board: viewBoard, detail: viewDetail, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, boss: viewBoss, connect: viewConnect }[S.view] || viewToday;
   app.innerHTML = `<div class="layout">${nav()}<main>${v()}${S.error ? `<p class="red small">${esc(S.error)}</p>` : ''}</main></div>${mailModal()}${copyModal()}`;
 }
 
@@ -799,6 +835,7 @@ document.addEventListener('click', e => {
     case 'reload': reload(); return;
     case 'pick': act({ op: 'setName', name: t.dataset.n }, 'よろしくお願いします'); return;
     case 'nav': S.view = t.dataset.v; S.editDue = null; window.scrollTo(0, 0); break;
+    case 'boss-owner': S.view = 'board'; S.ownerFilter = t.dataset.n; S.kindFilter = ''; S.onlyOverdue = S.onlyBlank = false; window.scrollTo(0, 0); break;
     case 'open': openDeal(+t.dataset.id); break;
     case 'back': S.view = S.prev || 'board'; break;
     case 'editdue': S.editDue = S.editDue === d.id ? null : d.id; break;
