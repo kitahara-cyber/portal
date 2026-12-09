@@ -53,6 +53,7 @@ function appCode_() {
 function doGet(e) {
   const p = (e && e.parameter) || {};
   const boot = { url: ScriptApp.getService().getUrl(), email: Session.getActiveUser().getEmail() || '', view: String(p.v || '').replace(/[^a-z]/g, '') };
+  try { if (/\/exec$/.test(boot.url) && props_().getProperty('BOARD_URL') !== boot.url) props_().setProperty('BOARD_URL', boot.url); } catch (e) {}   // 通知に載せるボードの URL
   let code;
   try { code = appCode_(); }
   catch (err) { return HtmlService.createHtmlOutput('<p style="font:14px sans-serif;padding:24px">' + String(err.message) + '</p>').setTitle(TITLE); }
@@ -117,8 +118,11 @@ function isoOf_(t, year) {
   t = String(t || '').trim();
   const m = t.match(/(?:(\d{4})\/)?(\d{1,2})[\/月](\d{1,2})/);
   if (!m) return '';
-  const y = Number(m[1] || year || today_().slice(0, 4));
-  return y + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  const md = ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  if (m[1] || year) return Number(m[1] || year) + '-' + md;
+  // 年が書いていない日付（「1/5」「11月20日」）は、今日にいちばん近い年にする（12月に「1/5」と書けば来年の1月）
+  const td = today_(), ty = Number(td.slice(0, 4)), t0 = new Date(td + 'T00:00:00Z').getTime();
+  return [ty - 1, ty, ty + 1].map(y => y + '-' + md).sort((a, b) => Math.abs(new Date(a + 'T00:00:00Z') - t0) - Math.abs(new Date(b + 'T00:00:00Z') - t0))[0];
 }
 function semKey_(t) {
   const m = String(t || '').match(/(\d{4})\/(\d{1,2})\/(\d{1,2}).*?(\d{1,2}):(\d{2})/);
@@ -557,7 +561,7 @@ function aiDrafts_(email, force) {
   });
   if (made.length) notifySlack_('🤖 ' + me.name + 'さんの期限切れの次回アクションから、追いかけメールの下書きを ' + made.length + ' 件作りました。\nGmail の「下書き」を確認して、よければそのまま送ってください（まだ送信していません）。\n' +
     made.map(m => '・' + m.company + '（' + m.kind + '）「' + m.subject + '」').join('\n') + (noMail.length ? '\n※宛先のメールが分からず作れなかった案件：' + noMail.slice(0, 5).join('、') : '') +
-    '\nボード：' + ScriptApp.getService().getUrl() + '?v=today');
+    '\nボード：' + boardUrl_() + '?v=today');
   return { made: made.length, list: made, noMail: noMail };
 }
 function sendMail_(email, req) {
@@ -606,6 +610,7 @@ function notifySlack_(text) {
 /* ---------- 毎朝の Slack 通知：期限切れ・期限が近い次回アクション（担当ごと） ----------
  * 平日の朝（setupDailyNotify で時間トリガーを入れる）。担当の Slack ID はスクリプト プロパティ SLACK_IDS（{"金﨑":"U…"}）でメンション。 */
 const NOTIFY_RANK = { A: 0, B: 1, C: 2, 長期: 3, ネタ: 4, 未設定: 5 };
+function boardUrl_() { const u = props_().getProperty('BOARD_URL'); if (u) return u; try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } }
 function dailyNotify() {
   const today = today_(), w = Number(Utilities.formatDate(new Date(), TZ, 'u'));
   if (w >= 6) return;                                   // 土日は送らない
@@ -632,7 +637,7 @@ function dailyNotify() {
     if (x.today.length) { parts.push('🟡 今日が期限'); sortD(x.today).slice(0, 5).forEach(d => parts.push(line(d))); }
     if (x.soon.length) { parts.push('🔵 次の営業日が期限'); sortD(x.soon).slice(0, 5).forEach(d => parts.push(line(d))); }
   });
-  parts.push('', 'ボード：' + ScriptApp.getService().getUrl() + '?v=today');
+  parts.push('', 'ボード：' + boardUrl_() + '?v=today');
   notifySlack_(parts.join('\n'));
 }
 /** 毎朝の通知を入れる（エディタから一度だけ実行。平日 8時台に dailyNotify が動く） */
