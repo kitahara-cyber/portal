@@ -283,8 +283,8 @@ function viewToday() {
   const blank = mine.filter(d => !d.na);
   const thanks = DATA.deals.filter(d => mineOf(d) && d.thanks === 'draft');
   const over = due.filter(d => d.due < TODAY).length;
-  const dueRows = due.map(d => `<div class="row">${rk(d.rank, d.yomi)}
-      <div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button><div class="na">${esc(d.na)}</div>${d.dueRaw ? `<div class="small">スプシの次回アクション日：${esc(d.dueRaw)}</div>` : ''}</div>
+  const dueRows = due.filter(kindOk).map(d => `<div class="row">${rk(d.rank, d.yomi)}
+      <div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button> ${kindTag(d)}<div class="na">${esc(d.na)}</div>${d.dueRaw ? `<div class="small">スプシの次回アクション日：${esc(d.dueRaw)}</div>` : ''}</div>
       ${S.editDue === d.id ? `<input type="date" value="${d.due}" data-chg="due" data-id="${d.id}" aria-label="新しい期限">` : dueHtml(d)}
       <button type="button" class="btn" data-act="mail-new" data-kind="follow" data-id="${d.id}">メールを作る</button>
       <button type="button" class="btn" data-act="done" data-id="${d.id}">完了</button>
@@ -311,17 +311,44 @@ function viewToday() {
       <div class="kpi"><div class="k">次回アクション未記入</div><div class="v" style="color:var(--amber)">${blank.length}</div></div>
       <div class="kpi"><div class="k">担当の進行中案件</div><div class="v">${mine.length}</div></div>
     </div>
-    <section class="sec"><div class="sec-h"><h2>期限切れ・今日が期限</h2><p>スプシ「商談議事録」の次回アクション日と内容から出しています。</p></div>${dueRows}</section>
+    <section class="sec"><div class="sec-h"><h2>期限切れ・今日が期限</h2><p>スプシ「商談議事録」の次回アクション日と内容から出しています。種類は次回アクション内容から自動で分けています。</p></div>${kindChips(due)}${dueRows}</section>
     <section class="sec warn"><div class="sec-h"><h2>次回アクション未記入</h2><p>書くとスプシにも入ります。日付が空なら確度ごとの日数で入ります（A 3営業日・B 7・C 14・長期とネタ 30日）。</p></div>${blankRows}</section>
     <section class="sec"><div class="sec-h"><h2>お礼メール</h2></div>${thanksRows}</section>
   </div>`;
 }
 
+// 次回アクションの種類（「次回アクション内容」の最初の一文から自動で分ける。上にあるものほど優先）
+const NA_KINDS = [
+  { k: 'schedule', label: '日程調整', c: '#E37400', re: /日程|リスケ|TimeRex|商談設定|予約/ },
+  { k: 'event', label: 'イベント・交流会', c: '#8E44AD', re: /イベント|交流会|勉強会|セミナー|マエカク|登壇/ },
+  { k: 'onboard', label: '受注後の立ち上げ', c: '#1E8E3E', re: /キックオフ|初期設定|サポートチーム|管理画面|販売先共有|アカウント|運用担当/, won: true },
+  { k: 'meeting', label: '再商談・打合せ', c: '#1A73E8', re: /再商談|商談(?!録画)|打ち?合わ?せ|打合せ|面談|ミーティング|MTG|すり合わせ/i },
+  { k: 'send', label: '資料・メール送付', c: '#00897B', re: /送付|送信|送る|再送|資料|メール|クーポン|動画|パンフ|共有|案内/ },
+  { k: 'call', label: '架電・連絡', c: '#D93025', re: /架電|電話|連絡|状況確認|フォロー|挨拶|声がけ/ },
+  { k: 'wait', label: '先方の返事待ち', c: '#9AA0A6', re: /返事待ち|返答待ち|返信待ち|待ち|結論|先方|いただ(く|ける)|次第/ },
+  { k: 'check', label: '社内確認・回答', c: '#5F6368', re: /社内|確認|開発|回答|報告|協議|検討/ },
+];
+const NA_OTHER = { k: 'other', label: 'その他', c: '#BDC1C6' };
+function naKind(d) {
+  if (!d.na) return null;
+  // 「受注後の立ち上げ」は受注の案件だけ（キックオフは別）
+  const ok = x => !x.won || d.rank === '受注' || /キックオフ/.test(d.na);
+  const first = String(d.na).split(/[。\n／]/).map(x => x.trim()).filter(Boolean)[0] || d.na;
+  return NA_KINDS.find(x => ok(x) && x.re.test(first)) || NA_KINDS.find(x => ok(x) && x.re.test(d.na)) || NA_OTHER;
+}
+const kindTag = d => { const k = naKind(d); return k ? `<span class="tag" style="border:1px solid ${k.c};color:${k.c};background:transparent">${k.label}</span>` : ''; };
+const kindOk = d => !S.kindFilter || (naKind(d) || {}).k === S.kindFilter;
+function kindChips(list) {
+  const cnt = {}; list.forEach(d => { const k = naKind(d); if (k) cnt[k.k] = (cnt[k.k] || 0) + 1; });
+  const ks = NA_KINDS.concat([NA_OTHER]).filter(k => cnt[k.k]);
+  if (!ks.length) return '';
+  return `<div class="tools" style="gap:6px;margin:0 0 10px"><button type="button" class="btn ${!S.kindFilter ? 'on' : ''}" data-act="kind" data-k="">すべて ${list.length}</button>${ks.map(k => `<button type="button" class="btn ${S.kindFilter === k.k ? 'on' : ''}" data-act="kind" data-k="${k.k}" style="border-color:${k.c}">${k.label} ${cnt[k.k]}</button>`).join('')}</div>`;
+}
 const ownerOk = d => S.ownerFilter === 'me' ? mineOf(d) : S.ownerFilter === 'all' ? true : d.owner === S.ownerFilter;
 // 各ヨミの中は次回アクション日の近い順（昇順・期限切れが上）。日付のないものは一番下
 const byDueDesc = (a, b) => !a.due !== !b.due ? (a.due ? -1 : 1) : a.due !== b.due ? (a.due < b.due ? -1 : 1) : (a.company < b.company ? -1 : 1);
 function viewBoard() {
-  let ds = DATA.deals.filter(isOpen).filter(ownerOk);
+  let ds = DATA.deals.filter(isOpen).filter(ownerOk).filter(kindOk);
   if (S.onlyOverdue) ds = ds.filter(d => dueState(d) === 'over');
   if (S.onlyBlank) ds = ds.filter(d => dueState(d) === 'blank');
   const scope = DATA.deals.filter(ownerOk);
@@ -329,7 +356,7 @@ function viewBoard() {
     const b = dueState(d) === 'blank';
     return `<button type="button" class="card ${b ? 'blank' : ''}" draggable="true" data-drag="${d.id}" data-act="open" data-id="${d.id}">
       <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(d.company)}</b>${COLS[3].ranks.includes(d.rank) ? `<span class="tag">${esc(d.yomi)}</span>` : ''}</div>
-      <div class="na ${b ? 'amber' : ''}">${b ? '次回アクション未記入' : esc(d.na)}</div>
+      <div class="na ${b ? 'amber' : ''}">${b ? '次回アクション未記入' : kindTag(d) + ' ' + esc(d.na)}</div>
       <div class="meta"><span>${b ? `商談日 ${md(d.date) || '不明'}` : dueHtml(d)}</span><span>${esc(d.product)}${d.amount ? ' ・ ' + esc(d.amount) : ''}${S.ownerFilter !== 'me' ? ' ・ ' + esc(d.owner) : ''}</span></div></button>`;
   };
   const col = c => { const list = ds.filter(d => c.ranks.includes(d.rank)).sort(byDueDesc); return `<section class="col col${c.key}" data-drop="${c.key}" aria-label="${c.label}">
@@ -339,6 +366,7 @@ function viewBoard() {
     <div class="head"><div><div class="eyebrow">スプシ「商談議事録」と同期</div><h1>見込みボード</h1></div>
       <div class="tools">
         <label class="small" style="display:flex;align-items:center;gap:6px">担当<select data-chg="owner"><option value="me" ${S.ownerFilter === 'me' ? 'selected' : ''}>自分${who() ? '（' + esc(who()) + '）' : ''}</option><option value="all" ${S.ownerFilter === 'all' ? 'selected' : ''}>全員</option>${staffNames().concat(DATA.deals.some(d => d.owner === '未設定') ? ['未設定'] : []).map(n => `<option value="${esc(n)}" ${S.ownerFilter === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>
+        <label class="small" style="display:flex;align-items:center;gap:6px">種類<select data-chg="kind"><option value="">すべて</option>${NA_KINDS.concat([NA_OTHER]).map(k => `<option value="${k.k}" ${S.kindFilter === k.k ? 'selected' : ''}>${k.label}</option>`).join('')}</select></label>
         <button type="button" class="btn ${S.onlyOverdue ? 'on' : ''}" data-act="f-over" aria-pressed="${S.onlyOverdue}">期限切れだけ</button>
         <button type="button" class="btn ${S.onlyBlank ? 'on' : ''}" data-act="f-blank" aria-pressed="${S.onlyBlank}">未記入だけ</button>
       </div></div>
@@ -648,6 +676,7 @@ document.addEventListener('click', e => {
     case 'semunit': S.semUnit = t.dataset.k; break;
     case 'style': act({ op: 'learnStyle' }, '書き方を覚えました。次の下書きから使います'); return;
     case 'sync': syncNow(true); return;
+    case 'kind': S.kindFilter = t.dataset.k || ''; break;
     case 'thanks-done': act({ op: 'thanksDone', row: d.id, company: d.company }, `${d.company} のお礼メールを送信済みにしました`); return;
     case 'mcp-copy': { const el = $('mcp-url'); el.select(); try { navigator.clipboard.writeText(MCP_URL).then(() => toast('URL をコピーしました'), () => { document.execCommand('copy'); toast('URL をコピーしました'); }); } catch (_) { document.execCommand('copy'); toast('URL をコピーしました'); } return; }
     case 'take': act(dealReq(d, { owner: me().name }), `${d.company} を自分の担当にしました。スプシにも入りました`); return;
@@ -662,6 +691,7 @@ document.addEventListener('change', e => {
   if (!k) return;
   const d = t.dataset.id ? find(+t.dataset.id) : null;
   if (k === 'owner') { S.ownerFilter = t.value; render(); }
+  if (k === 'kind') { S.kindFilter = t.value; render(); }
   if (k === 'downer') { const dd = find(+t.dataset.id); if (t.value && dd) act(dealReq(dd, { owner: t.value }), `担当を ${t.value} にしました。スプシにも入りました`); return; }
   if (k === 'viewas') { S.viewAs = t.value; S.ownerFilter = 'me'; render(); }
   if (k === 'due') { S.editDue = null; act(dealReq(d, { due: t.value }), `期限を ${md(t.value)} にしました`); }

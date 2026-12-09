@@ -11,7 +11,26 @@ function whoOf(D, who) {
   if (who) return who;
   return D.me.name || '';     // 名前の登録がない人（管理者など）は全員
 }
-const brief = d => ({ 行: d.id, 社名: d.company, ヨミ: d.yomi, 担当: d.owner + (d.ownerSet || d.owner === '未設定' ? '' : '（推定）'), 商談日: d.date || null, 次回アクション: d.na || null, 次回アクション日: d.due || null, 提案商材: d.product, 受注金額: d.amount || null });
+// 次回アクションの種類（ボードの画面と同じ決まり）
+const NA_KINDS = [
+  { k: 'schedule', label: '日程調整', c: '#E37400', re: /日程|リスケ|TimeRex|商談設定|予約/ },
+  { k: 'event', label: 'イベント・交流会', c: '#8E44AD', re: /イベント|交流会|勉強会|セミナー|マエカク|登壇/ },
+  { k: 'onboard', label: '受注後の立ち上げ', c: '#1E8E3E', re: /キックオフ|初期設定|サポートチーム|管理画面|販売先共有|アカウント|運用担当/, won: true },
+  { k: 'meeting', label: '再商談・打合せ', c: '#1A73E8', re: /再商談|商談(?!録画)|打ち?合わ?せ|打合せ|面談|ミーティング|MTG|すり合わせ/i },
+  { k: 'send', label: '資料・メール送付', c: '#00897B', re: /送付|送信|送る|再送|資料|メール|クーポン|動画|パンフ|共有|案内/ },
+  { k: 'call', label: '架電・連絡', c: '#D93025', re: /架電|電話|連絡|状況確認|フォロー|挨拶|声がけ/ },
+  { k: 'wait', label: '先方の返事待ち', c: '#9AA0A6', re: /返事待ち|返答待ち|返信待ち|待ち|結論|先方|いただ(く|ける)|次第/ },
+  { k: 'check', label: '社内確認・回答', c: '#5F6368', re: /社内|確認|開発|回答|報告|協議|検討/ },
+];
+const NA_OTHER = { k: 'other', label: 'その他', c: '#BDC1C6' };
+function naKind(d) {
+  if (!d.na) return null;
+  // 「受注後の立ち上げ」は受注の案件だけ（キックオフは別）
+  const ok = x => !x.won || d.rank === '受注' || /キックオフ/.test(d.na);
+  const first = String(d.na).split(/[。\n／]/).map(x => x.trim()).filter(Boolean)[0] || d.na;
+  return NA_KINDS.find(x => ok(x) && x.re.test(first)) || NA_KINDS.find(x => ok(x) && x.re.test(d.na)) || NA_OTHER;
+}
+const brief = d => ({ 行: d.id, 社名: d.company, ヨミ: d.yomi, 担当: d.owner + (d.ownerSet || d.owner === '未設定' ? '' : '（推定）'), 商談日: d.date || null, 次回アクション: d.na || null, 次回アクションの種類: d.na ? naKind(d).label : null, 次回アクション日: d.due || null, 提案商材: d.product, 受注金額: d.amount || null });
 
 function findDeal(D, args) {
   if (args.row) return D.deals.find(d => d.id === Number(args.row));
@@ -54,11 +73,12 @@ const TOOLS = [
       owner: { type: 'string', description: '担当名' },
       include_closed: { type: 'boolean', description: '受注・失注も含める（社名やヨミを指定したときは既定で含む）' },
       overdue_only: { type: 'boolean', description: '次回アクション日が過ぎているものだけ' },
+      kind: { type: 'string', enum: ['日程調整', 'イベント・交流会', '受注後の立ち上げ', '再商談・打合せ', '資料・メール送付', '架電・連絡', '先方の返事待ち', '社内確認・回答', 'その他'], description: '次回アクションの種類' },
       limit: { type: 'number', description: '最大件数（既定 30・最大 200）' },
     } },
     run: (D, a) => {
       const q = norm(a.query);
-      let l = D.deals.filter(d => (!q || norm(d.company).includes(q)) && (!a.yomi || d.rank === a.yomi) && (!a.owner || d.owner === a.owner) && (a.yomi || a.include_closed || (q && a.include_closed !== false) || OPEN(d)) && (!a.overdue_only || (d.due && d.due < D.today)));
+      let l = D.deals.filter(d => (!q || norm(d.company).includes(q)) && (!a.yomi || d.rank === a.yomi) && (!a.owner || d.owner === a.owner) && (a.yomi || a.include_closed || (q && a.include_closed !== false) || OPEN(d)) && (!a.overdue_only || (d.due && d.due < D.today)) && (!a.kind || (d.na && naKind(d).label === a.kind)));
       l.sort((x, y) => (x.date < y.date ? 1 : -1));
       const n = Math.min(200, Number(a.limit) || 30);
       return { 件数: l.length, 表示: Math.min(n, l.length), 案件: l.slice(0, n).map(brief) };
