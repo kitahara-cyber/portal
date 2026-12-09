@@ -419,7 +419,7 @@ function viewBoard() {
     return `<button type="button" class="card ${b ? 'blank' : ''}" draggable="true" data-drag="${d.id}" data-act="open" data-id="${d.id}">
       <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(d.company)}</b>${COLS[3].ranks.includes(d.rank) ? `<span class="tag">${esc(d.yomi)}</span>` : ''}</div>
       <div class="na ${b ? 'amber' : ''}">${b ? '次回アクション未記入' : kindTag(d) + ' ' + esc(d.na)}</div>
-      <div class="meta"><span>${b ? `商談日 ${md(d.date) || '不明'}` : dueHtml(d)}</span><span>${esc(d.product)}${d.amount ? ' ・ ' + esc(d.amount) : ''}${S.ownerFilter !== 'me' ? ' ・ ' + esc(d.owner) : ''}</span></div></button>`;
+      <div class="meta"><span>${b ? `商談日 ${md(d.date) || '不明'}` : dueHtml(d)}</span><span>${esc(d.product)}${d.amount ? ' ・ ' + esc(d.amount.replace(/\s*\n\s*/g, '／')) : ''}${S.ownerFilter !== 'me' ? ' ・ ' + esc(d.owner) : ''}</span></div></button>`;
   };
   const col = c => { const list = ds.filter(d => c.ranks.includes(d.rank)).sort(byDueDesc); return `<section class="col col${c.key}" data-drop="${c.key}" aria-label="${c.label}">
       <div class="col-h">${rk(c.ranks[0], c.key === 'other' ? '他' : c.key)}<h2>${c.label}</h2><span class="small" style="margin-left:auto">${list.length}件</span></div>
@@ -432,11 +432,22 @@ function viewBoard() {
         <button type="button" class="btn ${S.onlyOverdue ? 'on' : ''}" data-act="f-over" aria-pressed="${S.onlyOverdue}">期限切れだけ</button>
         <button type="button" class="btn ${S.onlyBlank ? 'on' : ''}" data-act="f-blank" aria-pressed="${S.onlyBlank}">未記入だけ</button>
       </div></div>
+    ${teamAmount()}
     <div class="scroll"><div class="cols">${COLS.map(col).join('')}</div></div>
     <p class="small" style="margin:0">カードをドラッグすると確度が変わり、スプシの「ヨミ」も書き換わります。受注 ${scope.filter(d => d.rank === '受注').length}件・失注 ${scope.filter(d => d.rank === '失注').length}件はボードに出ません。担当はスプシの「担当」列、なければセミナー申込の「アポ獲得担当」から推定（未設定 ${DATA.deals.filter(d => d.owner === '未設定').length}件）。</p>
   </div>`;
 }
 
+// チームの合計受注金額：商談議事録のヨミが Bヨミ以上（受注・Aヨミ・Bヨミ）の「受注金額（万円）」の合計。担当の絞り込みに関係なくチーム全体
+function teamAmount() {
+  const R = ['受注', 'A', 'B'], L = { 受注: '受注', A: 'Aヨミ', B: 'Bヨミ' };
+  const pick = r => DATA.deals.filter(d => d.rank === r), tot = R.flatMap(pick), sm = l => sum(l.map(d => amt(d.amount)));
+  const blank = tot.filter(d => !amt(d.amount)).length;
+  const kpi = r => { const l = pick(r); return `<div class="kpi"><div class="k">${L[r]}</div><div class="v" style="font-size:20px">${man(sm(l))}</div><div class="small">${l.length}件</div></div>`; };
+  return `<div class="kpis" style="margin-bottom:12px">
+      <div class="kpi" style="border-color:var(--blue)"><div class="k">チーム合計（Bヨミ以上）</div><div class="v" style="color:var(--blue)">${man(sm(tot))}</div><div class="small">${tot.length}件（受注＋Aヨミ＋Bヨミ）${blank ? `・金額未記入 ${blank}件` : ''}</div></div>
+      ${R.map(kpi).join('')}</div>`;
+}
 function viewDetail() {
   const d = find(S.detail);
   if (!d) { S.view = 'board'; return viewBoard(); }
@@ -586,7 +597,8 @@ function viewSeminar() {
 }
 
 // 金額：商談議事録の「受注金額」は万円（「MAX：432／MINI：259.2」のように複数あるときは最初の数字）
-const amt = v => { const m = String(v || '').replace(/,/g, '').match(/\d+(\.\d+)?/); return m ? Number(m[0]) : 0; };
+// 受注金額（万円）。「MAX：432／MINI：259.2」のように幅があるときは MAX の数字
+const amt = v => { const t = String(v || '').replace(/,/g, ''), mx = t.match(/MAX\D*?(\d+(?:\.\d+)?)/i); if (mx) return Number(mx[1]); const m = t.match(/\d+(\.\d+)?/); return m ? Number(m[0]) : 0; };
 const man = n => (Math.round(n * 10) / 10).toLocaleString('ja-JP') + '万円';
 const yen2man = v => { const n = Number(String(v || '').replace(/[^\d.]/g, '')); return n ? n / 10000 : 0; };
 const isBiz = d => { const w = new Date(d + 'T00:00:00').getDay(); return w !== 0 && w !== 6; };
@@ -634,7 +646,7 @@ function salesCard() {
         ${rows.map(x => `<tr><td>${x.l}</td><td class="n">${x.n}</td><td class="n">${x.m ? man(x.m) : '—'}</td><td class="n">${DATA.deals.filter(d => (d.rank === x.l.replace('ヨミ', '')) && !amt(d.amount)).length || '—'}</td></tr>`).join('')}
         <tr class="total"><td>受注</td><td class="n">${won.length}</td><td class="n">${man(sum(won.map(d => amt(d.amount))))}</td><td class="n">${won.filter(d => !amt(d.amount)).length || '—'}</td></tr>
       </tbody></table></div>
-      <div class="small" style="margin-top:6px">金額は「MAX：432／MINI：259.2」のように複数あるときは最初（MAX）の数字で数えています。</div></section>`;
+      <div class="small" style="margin-top:6px">金額は「MAX：432／MINI：259.2」のように幅があるときは MAX の数字で数えています。</div></section>`;
 }
 // メンバー（ボードを使う人）の追加・変更（管理者だけ）
 function membersCard() {
