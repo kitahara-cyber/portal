@@ -250,6 +250,42 @@ function naKind(d) {
   const first = String(d.na).split(/[。\n／]/).map(x => x.trim()).filter(Boolean)[0] || d.na;
   return NA_KINDS.find(x => ok(x) && x.re.test(first)) || NA_KINDS.find(x => ok(x) && x.re.test(d.na)) || NA_OTHER;
 }
+// メールのひな形（スプシ「商談メールひな形」）。種類：お礼・追いかけ・結論の確認・日程調整・資料送付・その他
+const TPL_BY_NA = { call: '追いかけ', wait: '結論の確認', schedule: '日程調整', send: '資料送付' };
+const tplKind = (d, kind) => kind === 'thanks' ? 'お礼' : (TPL_BY_NA[(naKind(d) || {}).k] || '追いかけ');
+const tpls = () => DATA.templates || [];
+function pickTpl(owner, kind) {
+  const f = (o, k) => tpls().find(t => t.owner === o && t.kind === k);
+  return f(owner, kind) || (['追いかけ', '結論の確認'].includes(kind) ? f(owner, '追いかけ') || f(owner, '結論の確認') : null) || f('共通', kind) || null;
+}
+function fillTpl(str, d) {
+  const ctx = { 会社名: d.company || '', ご担当者名: d.person || '', 自分の名前: me().name || '', 提案商材: d.product && d.product !== '—' ? d.product : '', 次回アクション: d.na || '',
+    商談日: d.date ? `${+d.date.slice(5, 7)}月${+d.date.slice(8, 10)}日` : '', 日程調整URL: (DATA.tplUrls || {})[me().name] || '' };
+  return String(str || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (m, k) => ctx[k] ? ctx[k] : (k in ctx ? `[${k}]` : m));
+}
+function tplOptions(m) {
+  const mine = me().name, all = tpls(), o = t => `<option value="${t.id}"${String(m.tpl) === String(t.id) ? ' selected' : ''}>${esc(t.kind)}：${esc(t.name)}</option>`;
+  const sortK = a => a.slice().sort((x, y) => (y.kind === m.tk) - (x.kind === m.tk));
+  const grp = (label, list) => list.length ? `<optgroup label="${esc(label)}">${sortK(list).map(o).join('')}</optgroup>` : '';
+  return grp('自分のひな形', all.filter(t => t.owner === mine)) + grp('共通', all.filter(t => t.owner === '共通'))
+    + grp('ほかのメンバー', all.filter(t => t.owner !== mine && t.owner !== '共通').map(t => Object.assign({}, t, { name: t.name + '（' + t.owner + '）' })))
+    + `<option value="ai"${m.tpl === 'ai' ? ' selected' : ''}>ひな形を使わず AI / 定型文で作る</option>`;
+}
+function mailFromTpl(id) {
+  const m = S.mail, d = find(m.dealId), t = tpls().find(x => String(x.id) === String(id));
+  if (!t) return false;
+  Object.assign(m, { tpl: t.id, subject: fillTpl(t.subject, d), body: fillTpl(t.body, d), by: 'tpl', loading: false });
+  return true;
+}
+function mailFromAi(useTpl) {
+  const m = S.mail, d = find(m.dealId), id = d.id;
+  const tpl = useTpl ? { subject: $('mail-sub') ? $('mail-sub').value : m.subject, body: $('mail-body') ? $('mail-body').value : m.body } : null;
+  if (!useTpl) m.tpl = 'ai';
+  if ($('mail-to')) m.to = $('mail-to').value;
+  m.loading = true; render();
+  api({ op: 'draft', row: id, company: d.company, kind: m.kind, aiKind: (naKind(d) || {}).k, tpl }).then(r => { if (S.mail && S.mail.dealId === id) { Object.assign(S.mail, { subject: r.subject, body: d.person ? String(r.body).replace('[ご担当者名]', d.person) : r.body, by: r.by, loading: false }); render(); } })
+    .catch(err => { if (S.mail) { Object.assign(S.mail, { loading: false }); render(); } toast('下書きを作れませんでした：' + err.message); });
+}
 const kindTag = d => { const k = naKind(d); return k ? `<span class="tag" style="border:1px solid ${k.c};color:${k.c};background:transparent">${k.label}</span>` : ''; };
 const kindOk = d => !S.kindFilter || (naKind(d) || {}).k === S.kindFilter;
 function kindChips(list) {
@@ -590,7 +626,10 @@ function mailModal() {
   const m = S.mail; if (!m) return '';
   return `<div class="modal-bg" data-act="mail-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mm">
     <h2 id="mm">${m.kind === 'thanks' ? 'お礼メールを確認して送信' : '追いかけメール'}</h2>
-    ${m.loading ? '<p class="na">下書きを作っています…</p>' : `<div class="small">${m.by === 'template' ? '定型文の下書きです（AI の設定があると、議事録とあなたの書き方で作ります）。' : '議事録とあなたの書き方から作った下書きです。'}自由に直してから送ってください。</div>
+    <div class="tools" style="align-items:flex-end;gap:8px"><label class="field" style="flex:1;margin:0">ひな形<select data-chg="mailtpl">${tplOptions(m)}</select></label>
+      ${!m.loading && m.by === 'tpl' && me().llm ? '<button type="button" class="btn" data-act="mail-ai">AI で [ ] を議事録から埋める</button>' : ''}</div>
+    <div class="small" style="margin-top:4px">${DATA.tplUrl ? `<a href="${esc(DATA.tplUrl)}" target="_blank" rel="noopener">ひな形を追加・直す（スプシ「商談メールひな形」）</a>` : 'スプシに「商談メールひな形」シートを作ると、自分のひな形を選べます'}</div>
+    ${m.loading ? '<p class="na">下書きを作っています…</p>' : `<div class="small">${m.by === 'tpl' ? `ひな形から作った下書きです。<b>[ ]</b> のところを埋めてください。` : m.by === 'template' ? '定型文の下書きです（AI の設定があると、議事録とあなたの書き方で作ります）。' : '議事録とあなたの書き方から作った下書きです。'}自由に直してから送ってください。</div>
     <label class="field">宛先<input type="text" id="mail-to" value="${esc(m.to)}" placeholder="name@example.co.jp"></label>
     <label class="field">件名<input type="text" id="mail-sub" value="${esc(m.subject)}"></label>
     <label class="field">本文<textarea id="mail-body">${esc(m.body)}</textarea></label>
@@ -655,11 +694,12 @@ document.addEventListener('click', e => {
       openDeal(p.dealId); render(); $('dna').value = p.text; $('ddue').value = p.due; $('dna').focus(); toast('内容を直して「保存」を押してください'); return; }
     case 'mail-new': {
       const kind = t.dataset.kind;
-      S.mail = { dealId: d.id, kind, to: d.email || '', subject: '', body: '', loading: true }; render();
-      api({ op: 'draft', row: d.id, company: d.company, kind }).then(r => { if (S.mail && S.mail.dealId === d.id) { Object.assign(S.mail, { subject: r.subject, body: r.body, by: r.by, loading: false }); render(); } })
-        .catch(err => { if (S.mail) { Object.assign(S.mail, { loading: false, by: 'template' }); render(); } toast('下書きを作れませんでした：' + err.message); });
+      const tk = tplKind(d, kind), tp = pickTpl(me().name, tk);
+      S.mail = { dealId: d.id, kind, tk, to: d.email || '', subject: '', body: '', loading: true, tpl: tp ? tp.id : 'ai' };
+      if (tp) { mailFromTpl(tp.id); render(); } else mailFromAi(false);
       return;
     }
+    case 'mail-ai': mailFromAi(true); return;
     case 'mail-bg': case 'mail-cancel': S.mail = null; break;
     case 'mail-send': {
       const m = S.mail, dd = find(m.dealId);
@@ -703,6 +743,7 @@ document.addEventListener('change', e => {
   const d = t.dataset.id ? find(+t.dataset.id) : null;
   if (k === 'owner') { S.ownerFilter = t.value; render(); }
   if (k === 'kind') { S.kindFilter = t.value; render(); }
+  if (k === 'mailtpl' && S.mail) { const keep = { to: $('mail-to') ? $('mail-to').value : S.mail.to }; if (t.value === 'ai') mailFromAi(false); else { mailFromTpl(t.value); Object.assign(S.mail, keep); render(); } return; }
   if (k === 'downer') { const dd = find(+t.dataset.id); if (t.value && dd) act(dealReq(dd, { owner: t.value }), `担当を ${t.value} にしました。スプシにも入りました`); return; }
   if (k === 'viewas') { S.viewAs = t.value; S.ownerFilter = 'me'; render(); }
   if (k === 'due') { S.editDue = null; act(dealReq(d, { due: t.value }), `期限を ${md(t.value)} にしました`); }
