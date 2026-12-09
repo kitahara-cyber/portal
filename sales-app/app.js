@@ -403,6 +403,57 @@ function viewSeminar() {
   </div>`;
 }
 
+// 金額：商談議事録の「受注金額」は万円（「MAX：432／MINI：259.2」のように複数あるときは最初の数字）
+const amt = v => { const m = String(v || '').replace(/,/g, '').match(/\d+(\.\d+)?/); return m ? Number(m[0]) : 0; };
+const man = n => (Math.round(n * 10) / 10).toLocaleString('ja-JP') + '万円';
+const yen2man = v => { const n = Number(String(v || '').replace(/[^\d.]/g, '')); return n ? n / 10000 : 0; };
+const isBiz = d => { const w = new Date(d + 'T00:00:00').getDay(); return w !== 0 && w !== 6; };
+// 今月の着地見込み（考え方は画面にも書く）
+const WIN = { A: 0.7, B: 0.3 };
+function forecast() {
+  const ym = TODAY.slice(0, 7), first = ym + '-01', days = [];
+  for (let d = first; d.slice(0, 7) === ym; d = addDays(d, 1)) days.push(d);
+  const biz = days.filter(isBiz), past = biz.filter(d => d <= TODAY), rest = biz.length - past.length;
+  const pace = x => past.length ? Math.round(x / past.length * biz.length) : x;
+  const head = DATA.monthlyHead, cur = DATA.monthly[ym] || [], mv = k => cur[head.indexOf(k)];
+  // セミナー集客：申込フォームの申込日（今月）
+  const shu = sum(days.filter(d => d <= TODAY).map(appsOn));
+  // 商談：商談議事録の商談日が今月で今日まで＋申込フォームで今月の残りに決まっている商談
+  const held = DATA.deals.filter(d => d.date && d.date.slice(0, 7) === ym && d.date <= TODAY).length;
+  const booked = sum(days.filter(d => d > TODAY).map(d => DATA.mdays[d] || 0));
+  // 受注：今月の実績（月次集計）＋ A・B ヨミのうち次回アクション日が今月中のもの × 確度
+  const wonN = Number(String(mv('受注数') || '').replace(/[^\d]/g, '')) || 0, wonM = yen2man(mv('受注金額'));
+  const cand = DATA.deals.filter(d => ['A', 'B'].includes(d.rank) && d.due && d.due.slice(0, 7) === ym);
+  const expN = sum(cand.map(d => WIN[d.rank])), expM = sum(cand.map(d => WIN[d.rank] * amt(d.amount)));
+  return { biz: biz.length, past: past.length, rest, shu: { now: shu, land: pace(shu) }, meet: { now: held, booked, land: held + booked, pace: pace(held) },
+    won: { now: wonN, land: Math.round((wonN + expN) * 10) / 10, cand: cand.length, a: cand.filter(d => d.rank === 'A').length, b: cand.filter(d => d.rank === 'B').length },
+    money: { now: wonM, land: wonM + expM } };
+}
+function salesCard() {
+  const won = DATA.deals.filter(d => d.rank === '受注');
+  const rows = [['A', 'Aヨミ'], ['B', 'Bヨミ'], ['C', 'Cヨミ'], ['長期', '長期'], ['ネタ', 'ネタ'], ['未設定', '未設定']].map(([r, l]) => { const l2 = DATA.deals.filter(d => d.rank === r); return { l, n: l2.length, m: sum(l2.map(d => amt(d.amount))) }; }).filter(x => x.n);
+  const f = forecast(), ym = TODAY.slice(0, 7), head = DATA.monthlyHead, cur = DATA.monthly[ym] || [], mv = k => cur[head.indexOf(k)];
+  const kpi = (k, now, land, note) => `<div class="kpi"><div class="k">${k}</div><div class="v">${land}</div><div class="small">実績 ${now}${note ? ' ・ ' + note : ''}</div></div>`;
+  return `<section class="sec"><div class="sec-h"><h2>セルコン：今月（${+ym.slice(5)}月）の着地見込み</h2><p>営業日 ${f.past}/${f.biz}日経過（土日を除く。祝日・年末年始は数えていません）</p></div>
+      <div class="kpis">
+        ${kpi('セミナー集客', f.shu.now + '名', f.shu.land + '名', '今のペースで月末まで')}
+        ${kpi('商談数', f.meet.now + '件', f.meet.land + '件', `予定 ${f.meet.booked}件を足す`)}
+        ${kpi('受注数', f.won.now + '件', f.won.land + '件', `A ${f.won.a}・B ${f.won.b}件を確度で`)}
+        ${kpi('受注金額', man(f.money.now), man(f.money.land), '同上')}
+      </div>
+      <div class="small" style="margin-top:8px;line-height:1.7">考え方：セミナー集客は今月の申込（申込日）÷経過営業日×月の営業日。商談数は商談議事録の今月の商談（今日まで）＋申込フォームで今月の残りの日に決まっている商談。受注は今月の受注実績（月次集計）＋ Aヨミ・Bヨミのうち次回アクション日が今月中の案件 × 確度（A ${WIN.A * 100}%・B ${WIN.B * 100}%）。受注金額は商談議事録の「受注金額」（万円）で計算しています。</div></section>
+    <section class="sec"><div class="sec-h"><h2>セルコン：受注・ヨミ</h2></div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">今月の受注</div><div class="v" style="color:var(--green)">${esc(mv('受注数') || '0')}件</div><div class="small">${man(yen2man(mv('受注金額')))}（月次集計）</div></div>
+        <div class="kpi"><div class="k">受注の累計</div><div class="v">${won.length}件</div><div class="small">${man(sum(won.map(d => amt(d.amount))))}（商談議事録）</div></div>
+        <div class="kpi"><div class="k">A・Bヨミ</div><div class="v">${DATA.deals.filter(d => ['A', 'B'].includes(d.rank)).length}件</div><div class="small">${man(sum(DATA.deals.filter(d => ['A', 'B'].includes(d.rank)).map(d => amt(d.amount))))}</div></div>
+      </div>
+      <div class="scroll" style="margin-top:10px"><table><thead><tr><th>ヨミ</th><th class="n">件数</th><th class="n">金額（受注金額の合計）</th><th class="n">うち金額未記入</th></tr></thead><tbody>
+        ${rows.map(x => `<tr><td>${x.l}</td><td class="n">${x.n}</td><td class="n">${x.m ? man(x.m) : '—'}</td><td class="n">${DATA.deals.filter(d => (d.rank === x.l.replace('ヨミ', '')) && !amt(d.amount)).length || '—'}</td></tr>`).join('')}
+        <tr class="total"><td>受注</td><td class="n">${won.length}</td><td class="n">${man(sum(won.map(d => amt(d.amount))))}</td><td class="n">${won.filter(d => !amt(d.amount)).length || '—'}</td></tr>
+      </tbody></table></div>
+      <div class="small" style="margin-top:6px">金額は「MAX：432／MINI：259.2」のように複数あるときは最初（MAX）の数字で数えています。</div></section>`;
+}
 function viewAdmin() {
   const head = DATA.monthlyHead, cur = DATA.monthly[TODAY.slice(0, 7)] || [];
   const mv = k => cur[head.indexOf(k)] || '—';
@@ -424,6 +475,7 @@ function viewAdmin() {
       <section class="box"><h2>もう一方のチーム</h2><p class="na">別のボードとして独立。大元のスプシをもらったら、ここに同じ形で出します。</p><span class="tag">未接続</span></section>
       ${csCard()}
     </div>
+    ${salesCard()}
     <section class="sec"><div class="sec-h"><h2>止まっている案件（A・Bヨミで商談から14日以上）</h2></div>
       ${stalled.map(d => `<div class="row">${rk(d.rank, d.yomi)}<div class="grow"><button type="button" class="link" data-act="open" data-id="${d.id}">${esc(d.company)}</button><div class="na">${esc(d.na || '次回アクション未記入')}</div></div><span class="small">担当 ${esc(d.owner)} ・ 商談 ${md(d.date)}（${daysSince(d.date)}日前）</span></div>`).join('') || '<div class="empty">ありません</div>'}</section>
     ${DATA.cs && DATA.cs.overdueList && DATA.cs.overdueList.length ? `<section class="sec"><div class="sec-h"><h2>CS：期限切れのタスク（古い順）</h2></div>${DATA.cs.overdueList.map(t => `<div class="row"><div class="grow"><b>${esc(t.title)}</b></div><span class="small">${esc(t.who || '担当なし')} ・ <span class="red">${md(t.due)}</span></span></div>`).join('')}</section>` : ''}
