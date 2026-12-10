@@ -575,7 +575,7 @@ function viewBulk() {
   const unknown = Object.entries(DATA.semPeople || {}).filter(([k]) => k.slice(0, 10) >= B.from && k <= nowKey()).reduce((n, [, l]) => n + l.filter(p => !['参加', '不参加'].includes(p.part)).length, 0);
   return `<div class="wrap">
     <div class="head"><div><div class="eyebrow">スプシ「セミナー申込フォーム」の「参加有無」から ・ 自分の Gmail から 1 通ずつ送ります</div><h1>セミナー後の一括メール</h1></div></div>
-    <div class="tools" style="margin-bottom:12px">${BULK.map(x => `<button type="button" class="btn ${x.k === B.kind ? 'p' : ''}" data-act="bulk-kind" data-k="${x.k}">${x.label}<span class="small" style="margin-left:6px">${bulkRows(x.k).filter(p => !p.why).length}件</span></button>`).join('')}
+    <div class="tools" style="margin-bottom:12px">${BULK.map(x => `<button type="button" class="btn ${x.k === B.kind ? 'p' : ''}" data-act="bulk-kind" data-k="${x.k}">${x.label}<span style="margin-left:6px;font-size:12px;opacity:.85">${bulkRows(x.k).filter(p => !p.why).length}件</span></button>`).join('')}
       <label class="small" style="margin-left:auto">開催日が <input type="date" data-chg="bulkfrom" value="${B.from}"> 以降の回</label></div>
     ${unknown ? `<p class="small amber" style="margin:0 0 10px">「参加有無」が空の申込者が ${unknown}名います。スプシで「参加」か「不参加」を入れると、ここに出ます。</p>` : ''}
     <section class="sec"><div class="sec-h"><h2>送り先（${b.part}）${pick.length}件</h2><p>チェックを外した人には送りません。送信済み・メールなし・商談設定済みの人は最初から外しています。</p></div>
