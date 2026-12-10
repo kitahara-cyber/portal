@@ -726,7 +726,7 @@ function bossOwners() {
     const up = mine.filter(d => ['受注', 'A', 'B'].includes(d.rank));
     return { n, won: by('受注'), a: by('A'), b: by('B'), up, upM: sm(up), meet: mine.filter(d => d.date && d.date.slice(0, 7) === ym && d.date <= TODAY).length,
       over: open.filter(d => dueState(d) === 'over').length, blank: open.filter(d => dueState(d) === 'blank').length, open: open.length, sm };
-  }).filter(x => x.up.length || x.open || x.meet);
+  }).filter(x => DATA.members.includes(x.n) || x.up.length || x.open || x.meet);   // メンバーは案件がなくても出す
 }
 function viewBoss() {
   const rows = bossOwners(), cell = (l, sm) => l.length ? `${l.length}件<div class="small">${man(sm(l))}</div>` : '<span class="small">—</span>';
