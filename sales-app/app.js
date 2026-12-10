@@ -89,6 +89,7 @@ function nav() {
     ${item('today', '今日やること', DATA.notices.length ? `<span class="badge">${DATA.notices.length}</span>` : '')}
     ${item('board', '見込みボード')}
     ${item('inbox', '受信（お客様の返信）', inboxList().length ? `<span class="badge">${inboxList().length}</span>` : '')}
+    ${item('bulk', 'セミナー後の一括メール')}
     <div class="navgroup">数字</div>
     ${item('teiryo', '定量（週別・チーム）')}
     ${item('seminar', 'セミナー（月・週・日別）')}
@@ -253,7 +254,8 @@ function naKind(d) {
 // メールのひな形（スプシ「商談メールひな形」）。種類：お礼・追いかけ・結論の確認・日程調整・資料送付・その他
 const TPL_BY_NA = { call: '追いかけ', wait: '結論の確認', schedule: '日程調整', send: '資料送付' };
 const tplKind = (d, kind) => kind === 'thanks' ? 'お礼' : (TPL_BY_NA[(naKind(d) || {}).k] || '追いかけ');
-const tpls = () => DATA.templates || [];
+const tpls = () => (DATA.templates || []).filter(t => !/^一括/.test(t.kind));
+const bulkTpls = k => (DATA.templates || []).filter(t => t.kind === k);
 function pickTpl(owner, kind) {
   const f = (o, k) => tpls().find(t => t.owner === o && t.kind === k);
   return f(owner, kind) || (['追いかけ', '結論の確認'].includes(kind) ? f(owner, '追いかけ') || f(owner, '結論の確認') : null) || f('共通', kind) || null;
@@ -434,9 +436,51 @@ function semPeopleTable(k) {
   const l = (DATA.semPeople || {})[k] || [];
   const st = p => p.part === '参加' ? '<span class="green">参加</span>' : p.part === '不参加' ? '<span class="red">不参加</span>' : p.maekaku ? esc('マエカク：' + p.maekaku) : '<span class="amber">未確認</span>';
   return `<div style="margin:6px 0 12px"><b>${md(k.slice(0, 10))}（${wd(k.slice(0, 10))}） ${esc(k.slice(11))} の回 ・ ${l.length}名</b>
-    <div class="scroll"><table style="margin-top:6px"><thead><tr><th>会社名</th><th>ご担当者</th><th>部署・役職</th><th>業種</th><th>電話</th><th>メール</th><th>紹介元</th><th>参加</th><th>追いかけ</th></tr></thead><tbody>
-    ${l.map(p => `<tr><td>${esc(p.company)}</td><td>${esc(p.person)}</td><td>${esc(p.role)}</td><td>${esc(p.industry)}</td><td>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>` : ''}</td><td>${esc(p.email)}</td><td>${esc(p.intro)}</td><td>${st(p)}</td><td>${esc(p.chase)}${p.meet ? '<br><span class="small">商談 ' + md(p.meet) + '</span>' : ''}</td></tr>`).join('')}
+    <div class="scroll"><table style="margin-top:6px"><thead><tr><th>会社名・屋号</th><th>名前</th><th>メールアドレス</th><th>電話番号</th><th>参加</th><th>追いかけ・一括メール</th></tr></thead><tbody>
+    ${l.map(p => `<tr><td>${esc(p.company)}</td><td>${esc(p.person)}</td><td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''}</td><td>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>` : ''}</td><td>${st(p)}</td>
+      <td class="small">${esc(p.chase)}${p.meet ? '<br>商談 ' + md(p.meet) : ''}${p.bulk ? '<br>' + esc(p.bulk).replace(/\n/g, '<br>') : ''}</td></tr>`).join('')}
     </tbody></table></div></div>`;
+}
+// ───── セミナー後の一括メール ─────
+// 参加 → 商談打診、不参加 → リスケ。開催が終わった回の申込者から選ぶ。送ったら申込フォームの「一括メール」に記録して、二重に送らない
+const BULK = [{ k: '一括：商談打診', part: '参加', label: '商談打診（参加した人）' }, { k: '一括：リスケ', part: '不参加', label: 'リスケ（参加しなかった人）' }];
+const nowKey = () => { const d = new Date(); return TODAY + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+function bulkRows(kind) {
+  const b = BULK.find(x => x.k === kind), from = (S.bulk && S.bulk.from) || addDays(TODAY, -7), lbl = kind.replace('一括：', '');
+  return Object.entries(DATA.semPeople || {}).filter(([k]) => k.slice(0, 10) >= from && k <= nowKey()).sort((a, b) => a[0] < b[0] ? 1 : -1)
+    .flatMap(([k, l]) => l.filter(p => p.part === b.part).map(p => Object.assign({ k }, p, {
+      why: (p.bulk || '').includes(lbl) ? '送信済み' : !p.email ? 'メールなし' : !p.person ? '名前なし' : kind === '一括：商談打診' && (p.meet || /商談設定済/.test(p.chase)) ? '商談設定済み' : '' })));
+}
+function bulkFill(str, p) {
+  const sei = (p.person || '').split(/[\s　]+/)[0] || p.person || '';
+  const ctx = { 会社名: p.company === '（会社名なし）' ? '' : p.company, 名前: p.person || '', 姓: sei, ご担当者名: p.person || '', 自分の名前: me().name || '', セミナー日: p.k.slice(0, 10).replace(/-/g, '/') };
+  return String(str || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, (m, k) => ctx[k] ? ctx[k] : (k in ctx ? `[${k}]` : m));
+}
+function viewBulk() {
+  const B = S.bulk = S.bulk || { kind: BULK[0].k, from: addDays(TODAY, -7), off: {} }, b = BULK.find(x => x.k === B.kind);
+  const rows = bulkRows(B.kind), tl = bulkTpls(B.kind), tp = tl.find(t => String(t.id) === String(B.tpl)) || tl[0];
+  const key = p => p.row, on = p => !p.why && !B.off[key(p)], pick = rows.filter(on), first = pick[0];
+  const unknown = Object.entries(DATA.semPeople || {}).filter(([k]) => k.slice(0, 10) >= B.from && k <= nowKey()).reduce((n, [, l]) => n + l.filter(p => !['参加', '不参加'].includes(p.part)).length, 0);
+  return `<div class="wrap">
+    <div class="head"><div><div class="eyebrow">スプシ「セミナー申込フォーム」の「参加有無」から ・ 自分の Gmail から 1 通ずつ送ります</div><h1>セミナー後の一括メール</h1></div></div>
+    <div class="tools" style="margin-bottom:12px">${BULK.map(x => `<button type="button" class="btn ${x.k === B.kind ? 'p' : ''}" data-act="bulk-kind" data-k="${x.k}">${x.label}<span class="small" style="margin-left:6px">${bulkRows(x.k).filter(p => !p.why).length}件</span></button>`).join('')}
+      <label class="small" style="margin-left:auto">開催日が <input type="date" data-chg="bulkfrom" value="${B.from}"> 以降の回</label></div>
+    ${unknown ? `<p class="small amber" style="margin:0 0 10px">「参加有無」が空の申込者が ${unknown}名います。スプシで「参加」か「不参加」を入れると、ここに出ます。</p>` : ''}
+    <section class="sec"><div class="sec-h"><h2>送り先（${b.part}）${pick.length}件</h2><p>チェックを外した人には送りません。送信済み・メールなし・商談設定済みの人は最初から外しています。</p></div>
+      <div class="scroll"><table><thead><tr><th></th><th>開催回</th><th>会社名・屋号</th><th>名前</th><th>メールアドレス</th><th>電話番号</th><th>状態</th></tr></thead><tbody>
+      ${rows.map(p => `<tr${p.why ? ' style="opacity:.55"' : ''}><td><input type="checkbox" data-bulk="${key(p)}" ${on(p) ? 'checked' : ''} ${p.why ? 'disabled' : ''} aria-label="送る"></td><td class="small">${md(p.k.slice(0, 10))} ${esc(p.k.slice(11))}</td><td>${esc(p.company)}</td><td>${esc(p.person)}</td><td>${esc(p.email)}</td><td>${esc(p.phone)}</td><td class="small">${p.why ? esc(p.why) : ''}</td></tr>`).join('') || `<tr><td colspan="7" class="empty">この期間に「${b.part}」の人はいません</td></tr>`}
+      </tbody></table></div></section>
+    <section class="sec"><div class="sec-h"><h2>文面</h2><p>スプシ「商談メールひな形」の種類「${esc(B.kind)}」から選びます。{{姓}} {{名前}} {{会社名}} {{セミナー日}} は一人ずつ入ります。</p></div>
+      ${tl.length ? `<label class="field" style="margin:0 18px">ひな形<select data-chg="bulktpl">${tl.map(t => `<option value="${t.id}" ${t === tp ? 'selected' : ''}>${esc(t.name)}${t.owner !== '共通' ? '（' + esc(t.owner) + '）' : ''}</option>`).join('')}</select></label>
+        <div class="small" style="margin:6px 18px 0">送信元：<b>${esc(tp.from || me().email)}</b>${tp.from && tp.from.toLowerCase() !== me().email ? '（Gmail の「他のアドレスからメールを送信」に登録してある必要があります）' : ''}${DATA.tplUrl ? ` ・ <a href="${esc(DATA.tplUrl)}" target="_blank" rel="noopener">文面を直す（スプシ）</a>` : ''}</div>
+        ${first ? `<div style="margin:10px 18px 0;border:1px solid var(--line);border-radius:8px;padding:12px;background:#FAFBFC"><div class="small">見本（${esc(first.company)} ${esc(first.person)} 様あて）</div><b>${esc(bulkFill(tp.subject, first))}</b><pre style="white-space:pre-wrap;font:inherit;margin:8px 0 0">${esc(bulkFill(tp.body, first))}</pre></div>` : ''}
+        <div class="tools" style="margin:12px 18px 16px">
+          <button type="button" class="btn" data-act="bulk-test" ${first ? '' : 'disabled'}>自分に 1 通テスト送信</button>
+          ${B.confirm ? `<span class="red small">${pick.length}件に送ります。送ったあとは取り消せません。</span><button type="button" class="btn p" data-act="bulk-send">送信する（${pick.length}件）</button><button type="button" class="btn" data-act="bulk-cancel">やめる</button>`
+            : `<button type="button" class="btn p" data-act="bulk-confirm" ${pick.length ? '' : 'disabled'}>${pick.length}件に送る…</button>`}
+        </div>` : `<p class="na" style="margin:0 18px 16px">ひな形がありません。スプシ「商談メールひな形」に種類「${esc(B.kind)}」の行を足してください。</p>`}
+    </section>
+  </div>`;
 }
 function viewSeminar() {
   const all = DATA.seminars, ym = TODAY.slice(0, 7), unit = S.semUnit || 'day';
@@ -708,7 +752,7 @@ function render() {
   if (me().admin && S.viewAs === null && !me().name) { S.viewAs = ''; if (S.view === 'today' && !(window.__GAS && window.__GAS.view)) S.view = isBoss() ? 'boss' : 'admin'; }
   if (S.view === 'admin' && !me().admin) S.view = canBoss() ? 'boss' : 'today';
   if (S.view === 'boss' && !canBoss()) S.view = 'today';
-  const v = { today: viewToday, board: viewBoard, detail: viewDetail, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, boss: viewBoss, connect: viewConnect }[S.view] || viewToday;
+  const v = { today: viewToday, board: viewBoard, detail: viewDetail, inbox: viewInbox, teiryo: viewTeiryo, seminar: viewSeminar, admin: viewAdmin, boss: viewBoss, bulk: viewBulk, connect: viewConnect }[S.view] || viewToday;
   app.innerHTML = `<div class="layout">${nav()}<main>${v()}${S.error ? `<p class="red small">${esc(S.error)}</p>` : ''}</main></div>${mailModal()}${copyModal()}`;
 }
 
@@ -727,6 +771,18 @@ document.addEventListener('click', e => {
     case 'reload': reload(); return;
     case 'pick': act({ op: 'setName', name: t.dataset.n }, 'よろしくお願いします'); return;
     case 'nav': S.view = t.dataset.v; S.editDue = null; window.scrollTo(0, 0); break;
+    case 'bulk-kind': S.bulk.kind = t.dataset.k; S.bulk.tpl = null; S.bulk.confirm = false; break;
+    case 'bulk-confirm': S.bulk.confirm = true; break;
+    case 'bulk-cancel': S.bulk.confirm = false; break;
+    case 'bulk-test': case 'bulk-send': {
+      const B = S.bulk, tl = bulkTpls(B.kind), tp = tl.find(x => String(x.id) === String(B.tpl)) || tl[0];
+      const pick = bulkRows(B.kind).filter(p => !p.why && !B.off[p.row]), test = a === 'bulk-test';
+      if (!tp || !pick.length) return;
+      B.confirm = false;
+      act({ op: 'bulkSend', kind: B.kind, tpl: tp.id, test, rows: pick.map(p => ({ row: p.row, email: p.email })) },
+        r => test ? `テストを ${r.from} から自分あてに送りました。Gmail で確かめてください` : `${r.sent}件送りました${r.skipped.length ? `（送らなかった ${r.skipped.length}件：${[...new Set(r.skipped.map(x => x.why))].join('・')}）` : ''}`);
+      return;
+    }
     case 'boss-owner': S.view = 'board'; S.ownerFilter = t.dataset.n; S.kindFilter = ''; S.onlyOverdue = S.onlyBlank = false; window.scrollTo(0, 0); break;
     case 'open': openDeal(+t.dataset.id); break;
     case 'back': S.view = S.prev || 'board'; break;
@@ -792,10 +848,13 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target, k = t.dataset.chg;
+  if (t.dataset.bulk && S.bulk) { if (t.checked) delete S.bulk.off[t.dataset.bulk]; else S.bulk.off[t.dataset.bulk] = 1; S.bulk.confirm = false; render(); return; }
   if (!k) return;
   const d = t.dataset.id ? find(+t.dataset.id) : null;
   if (k === 'owner') { S.ownerFilter = t.value; render(); }
   if (k === 'kind') { S.kindFilter = t.value; render(); }
+  if (k === 'bulkfrom') { S.bulk.from = t.value || addDays(TODAY, -7); S.bulk.confirm = false; render(); return; }
+  if (k === 'bulktpl') { S.bulk.tpl = t.value; render(); return; }
   if (k === 'mailtpl' && S.mail) { const keep = { to: $('mail-to') ? $('mail-to').value : S.mail.to }; if (t.value === 'ai') mailFromAi(false); else { mailFromTpl(t.value); Object.assign(S.mail, keep); render(); } return; }
   if (k === 'downer') { const dd = find(+t.dataset.id); if (t.value && dd) act(dealReq(dd, { owner: t.value }), `担当を ${t.value} にしました。スプシにも入りました`); return; }
   if (k === 'viewas') { S.viewAs = t.value; S.ownerFilter = 'me'; render(); }

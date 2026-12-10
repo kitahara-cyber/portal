@@ -88,6 +88,7 @@ function api(req) {
     case 'learnStyle': return learnStyle_(email);
     case 'sync':     return syncMine_(email, !!req.force);
     case 'members': return membersAct_(email, req);
+    case 'bulkSend': return bulkSend_(email, req);
     case 'invite':  return invite_(email, req);
     case 'aiDrafts': return aiDrafts_(email, true);
     case 'aiDraftOn': PropertiesService.getUserProperties().setProperty('noAiDraft', req.on ? '' : '1'); return { ok: true };
@@ -321,7 +322,7 @@ function load_(email) {
     if (k && k.slice(0, 10) <= today && part === '参加' && ['追いかけ済', '商談設定済'].indexOf(chase) < 0) follow.push(Object.assign({ status: chase || '未着手', last: clip_(sem.get(r, 'フォロー架電結果'), 120) }, base));
     const mk = sem.get(r, 'マエカク').trim();
     // 開催回ごとの申込者（直近60日とこれから）。セミナーの画面で開催日を押すと出す
-    if (k && k.slice(0, 10) >= from60) (people[k] = people[k] || []).push({ company: base.company, person: base.person, role: base.role, industry: base.industry, phone: base.phone, email: base.email,
+    if (k && k.slice(0, 10) >= from60) (people[k] = people[k] || []).push({ row: x.row, bulk: sem.get(r, BULK_COL).trim(), company: base.company, person: base.person, role: base.role, industry: base.industry, phone: base.phone, email: base.email,
       intro: sem.get(r, '紹介元（名前）').trim(), maekaku: mk, part: part, chase: chase, meet: isoOf_(sem.get(r, '商談獲得日')), comment: clip_(sem.get(r, 'コメント'), 80) });
     if (k && k.slice(0, 10) >= today && ['参加', 'キャンセル', '不参加'].indexOf(mk) < 0) maekaku.push(Object.assign({ status: mk || '未確認' }, base));
   });
@@ -501,12 +502,54 @@ function dealCtx_(row, company) {
   return { company: company, yomi: g('ヨミ'), product: g('提案商材'), next: g('次回アクション内容'), nextDate: g('次回アクション日'), memo: g('理由'), job: g('仕事内容'),
     minutes: String(g('商談議事録')).slice(0, 6000), kickoff: String(g('キックオフ議事録')).slice(0, 2000), date: g('商談日') };
 }
+/* ---------- セミナー後の一括メール（参加者に商談打診・不参加者にリスケ）。画面で選んで、押した人の Gmail から 1 通ずつ送る ----------
+ * ひな形はスプシ「商談メールひな形」の種類「一括：商談打診」「一括：リスケ」。列「送信元」にアドレスがあれば、そのアドレスで送る
+ * （Gmail の「他のアドレスからメールを送信」に登録してある人だけ）。送ったら申込フォームの右端の列「一括メール」に記録し、二重に送らない */
+const BULK_COL = '一括メール';
+const BULK_MAX = 150;
+function bulkSend_(email, req) {
+  const me = me_(email), kind = String(req.kind || ''), test = !!req.test;
+  if (['一括：商談打診', '一括：リスケ'].indexOf(kind) < 0) throw new Error('種類が違います');
+  const tp = templates_().list.find(t => String(t.id) === String(req.tpl) && t.kind === kind);
+  if (!tp) throw new Error('ひな形が見つかりません。スプシ「' + TPL_SHEET + '」を確かめて、画面を読み込み直してください');
+  const from = String(tp.from || '').trim().toLowerCase();
+  if (from && from !== email) {
+    const al = GmailApp.getAliases().map(a => String(a).toLowerCase());
+    if (al.indexOf(from) < 0) throw new Error('送信元の ' + from + ' が、あなたの Gmail の「他のアドレスからメールを送信」に登録されていません。登録するか、ひな形の「送信元」を空にしてください');
+  }
+  const list = (req.rows || []).slice(0, test ? 1 : BULK_MAX);
+  if (!list.length) throw new Error('送り先がありません');
+  const label = kind.replace('一括：', ''), opt = from && from !== email ? { from: from } : {};
+  return lock_(() => {
+    const t = table_(SH.seminar);
+    if (!(BULK_COL in t.col) && !test) { const c = t.sh.getLastColumn() + 1; t.sh.getRange(t.head + 1, c).setValue(BULK_COL); t.col[BULK_COL] = c - 1; }
+    const sent = [], skipped = [], stamp = Utilities.formatDate(new Date(), TZ, 'yyyy/MM/dd HH:mm');
+    list.forEach(x => {
+      const row = Number(x.row), r = t.v[row - 1];
+      const to = r ? String(r[t.col['メールアドレス']] || '').trim() : '';
+      if (!r || !to || to.toLowerCase() !== String(x.email || '').trim().toLowerCase()) { skipped.push({ row: row, why: '行が動いたかメールが変わっています' }); return; }
+      const prev = BULK_COL in t.col ? String(r[t.col[BULK_COL]] || '') : '';
+      if (!test && prev.indexOf(label) >= 0) { skipped.push({ row: row, why: '送信済み' }); return; }
+      const person = String(r[t.col['ご担当者名']] || '').trim(), sei = person.split(/[\s　]+/)[0] || person;
+      const ctx = { 会社名: String(r[t.col['会社名']] || '').trim(), 名前: person, 姓: sei, ご担当者名: person, 自分の名前: me.name || '', セミナー日: semKey_(r[t.col['セミナー参加希望日']]).slice(0, 10).replace(/-/g, '/') };
+      const subject = fillTpl_(tp.subject, ctx), body = fillTpl_(tp.body, ctx);
+      if (/\[(姓|名前|会社名)\]/.test(subject + body)) { skipped.push({ row: row, why: '名前か会社名が空です' }); return; }
+      GmailApp.sendEmail(test ? email : to, (test ? '【テスト】' : '') + subject, body, opt);
+      if (test) { sent.push({ row: row, to: email }); return; }
+      t.sh.getRange(row, t.col[BULK_COL] + 1).setValue((prev ? prev + '\n' : '') + label + ' ' + stamp + ' ' + (me.name || email));
+      sent.push({ row: row, to: to });
+    });
+    if (!test && sent.length) logAdd_('bulk', '', '', label + ' ' + sent.length + '件（ひな形「' + tp.name + '」）', '', email, 'done', { kind: kind, tpl: tp.name, rows: sent.map(x => x.row) });
+    return { ok: true, sent: sent.length, skipped: skipped, test: test, from: opt.from || email };
+  });
+}
+
 /* ---------- メールのひな形（スプシ「商談メールひな形」。メンバーごとに何個でも。画面のメール作成で選べる） ----------
  * 列：担当 / 種類 / ひな形名 / 件名 / 本文 / メモ。担当が「共通」の行は全員が使える。
  * 種類：お礼・追いかけ・結論の確認・日程調整・資料送付・その他。種類「日程調整URL」の行は、その人の日程調整 URL（本文の列に URL）。
  * 差し込み：{{会社名}} {{ご担当者名}} {{自分の名前}} {{提案商材}} {{次回アクション}} {{商談日}} {{日程調整URL}}。[ ] は手で埋めるところ。 */
 const TPL_SHEET = '商談メールひな形';
-const TPL_KINDS = ['お礼', '追いかけ', '結論の確認', '日程調整', '資料送付', 'その他'];
+const TPL_KINDS = ['お礼', '追いかけ', '結論の確認', '日程調整', '資料送付', 'その他', '一括：商談打診', '一括：リスケ'];
 function templates_() {
   const out = { list: [], urls: {}, url: '' };
   try {
@@ -514,14 +557,14 @@ function templates_() {
     if (!sh) return out;
     try { out.url = ss_().getUrl() + '#gid=' + sh.getSheetId(); } catch (e) {}
     const v = sh.getDataRange().getDisplayValues(), h = v[0].map(x => String(x).trim()), ix = k => h.indexOf(k);
-    const c = { owner: ix('担当'), kind: ix('種類'), name: ix('ひな形名'), subject: ix('件名'), body: ix('本文') };
+    const c = { owner: ix('担当'), kind: ix('種類'), name: ix('ひな形名'), subject: ix('件名'), body: ix('本文'), from: ix('送信元') };
     if (c.owner < 0 || c.body < 0) return out;
     v.slice(1).forEach((r, i) => {
       const g = k => c[k] >= 0 ? String(r[c[k]]).trim() : '';
       const owner = g('owner') === '共通' ? '共通' : staff_(g('owner')) || g('owner'), kind = g('kind'), body = c.body >= 0 ? String(r[c.body]) : '';
       if (!owner || !body.trim()) return;
       if (kind === '日程調整URL') { out.urls[owner] = body.trim(); return; }
-      out.list.push({ id: i + 2, owner: owner, kind: TPL_KINDS.indexOf(kind) >= 0 ? kind : 'その他', name: g('name') || kind || 'ひな形', subject: g('subject'), body: body });
+      out.list.push({ id: i + 2, owner: owner, kind: TPL_KINDS.indexOf(kind) >= 0 ? kind : 'その他', name: g('name') || kind || 'ひな形', subject: g('subject'), body: body, from: g('from') });
     });
   } catch (e) { console.warn('templates ' + e); }
   return out;
