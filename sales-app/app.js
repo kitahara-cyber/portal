@@ -432,14 +432,16 @@ function viewTeiryo() {
   </div>`;
 }
 
-function semPeopleTable(k) {
-  const l = (DATA.semPeople || {})[k] || [];
+function semPeopleTable(keys) {
+  keys = [].concat(keys);
   const st = p => p.part === '参加' ? '<span class="green">参加</span>' : p.part === '不参加' ? '<span class="red">不参加</span>' : p.maekaku ? esc('マエカク：' + p.maekaku) : '<span class="amber">未確認</span>';
-  return `<div style="margin:6px 0 12px"><b>${md(k.slice(0, 10))}（${wd(k.slice(0, 10))}） ${esc(k.slice(11))} の回 ・ ${l.length}名</b>
-    <div class="scroll"><table style="margin-top:6px"><thead><tr><th>会社名・屋号</th><th>名前</th><th>メールアドレス</th><th>電話番号</th><th>参加</th><th>追いかけ・一括メール</th></tr></thead><tbody>
-    ${l.map(p => `<tr><td>${esc(p.company)}</td><td>${esc(p.person)}</td><td>${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''}</td><td>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>` : ''}</td><td>${st(p)}</td>
-      <td class="small">${esc(p.chase)}${p.meet ? '<br>商談 ' + md(p.meet) : ''}${p.bulk ? '<br>' + esc(p.bulk).replace(/\n/g, '<br>') : ''}</td></tr>`).join('')}
-    </tbody></table></div></div>`;
+  const td = 'style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"';
+  const body = keys.map(k => { const l = (DATA.semPeople || {})[k] || [];
+    return `<tr><td colspan="6" style="background:#EEF1F6;font-weight:700">${md(k.slice(0, 10))}（${wd(k.slice(0, 10))}） ${esc(k.slice(11))} の回 ・ ${l.length}名</td></tr>`
+      + l.map(p => `<tr><td ${td} title="${esc(p.company)}">${esc(p.company)}</td><td ${td}>${esc(p.person)}</td><td ${td} title="${esc(p.email)}">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''}</td><td ${td}>${p.phone ? `<a href="tel:${esc(p.phone.replace(/[^\d+]/g, ''))}">${esc(p.phone)}</a>` : ''}</td><td>${st(p)}</td>
+        <td class="small">${esc(p.chase)}${p.meet ? '<br>商談 ' + md(p.meet) : ''}${p.bulk ? '<br>' + esc(p.bulk).replace(/\n/g, '<br>') : ''}</td></tr>`).join(''); }).join('');
+  return `<table style="table-layout:fixed;width:100%;background:#fff"><colgroup><col style="width:25%"><col style="width:12%"><col style="width:25%"><col style="width:13%"><col style="width:8%"><col style="width:17%"></colgroup>
+    <thead><tr><th>会社名・屋号</th><th>名前</th><th>メールアドレス</th><th>電話番号</th><th>参加</th><th>追いかけ・一括メール</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 // ───── セミナー後の一括メール ─────
 // 参加 → 商談打診、不参加 → リスケ。開催が終わった回の申込者から選ぶ。送ったら申込フォームの「一括メール」に記録して、二重に送らない
@@ -503,12 +505,12 @@ function viewSeminar() {
   const rows = list.map(x => { const w = v => x.apps ? (v / x.apps * 100) + '%' : '0';
     const ppl = unit === 'day' ? Object.keys(DATA.semPeople || {}).filter(k => k.slice(0, 10) === x.k).sort() : [];
     const opened = S.semOpen === x.k;
-    return `<tr class="${x.k === curKey ? 'today' : ''}"><td>${label(x)}${ppl.length ? ` <button type="button" class="btn sm ${opened ? 'on' : ''}" data-act="sem-open" data-k="${x.k}">${opened ? '閉じる' : '参加者を見る'}</button>` : ''}</td>${unit === 'day' ? '' : `<td class="n">${x.n}</td>`}<td class="n">${x.apps}</td><td class="n">${x.attend}</td><td class="n">${x.absent}</td><td class="n">${x.unknown}</td><td class="n">${x.papps ? pct(x.pattend, x.papps) : '—'}</td><td class="n">${x.meet}</td>
+    return `<tr class="${x.k === curKey ? 'today' : ''}"><td>${label(x)}</td>${unit === 'day' ? `<td>${ppl.length ? `<button type="button" class="btn sm ${opened ? 'on' : ''}" data-act="sem-open" data-k="${x.k}" style="min-width:96px">${opened ? '閉じる' : '参加者を見る'}</button>` : ''}</td>` : `<td class="n">${x.n}</td>`}<td class="n">${x.apps}</td><td class="n">${x.attend}</td><td class="n">${x.absent}</td><td class="n">${x.unknown}</td><td class="n">${x.papps ? pct(x.pattend, x.papps) : '—'}</td><td class="n">${x.meet}</td>
       <td><div class="bar" aria-hidden="true"><span class="b-att" style="width:${w(x.attend)}"></span><span class="b-abs" style="width:${w(x.absent)}"></span><span class="b-unk" style="width:${w(x.unknown)}"></span></div></td></tr>
-      ${opened ? `<tr><td colspan="8" style="background:#F8F9FB">${ppl.map(k => semPeopleTable(k)).join('')}</td></tr>` : ''}`; }).join('')
-    || `<tr><td colspan="${unit === 'day' ? 8 : 9}" class="small">該当する回はありません</td></tr>`;
+      ${opened ? `<tr><td colspan="9" style="background:#F8F9FB;padding:10px 12px">${semPeopleTable(ppl)}</td></tr>` : ''}`; }).join('')
+    || `<tr><td colspan="9" class="small">該当する回はありません</td></tr>`;
   const tot = list.reduce((a, x) => { ['n', 'apps', 'attend', 'absent', 'unknown', 'meet', 'papps', 'pattend'].forEach(f => a[f] += x[f]); return a; }, { n: 0, apps: 0, attend: 0, absent: 0, unknown: 0, meet: 0, papps: 0, pattend: 0 });
-  const totRow = list.length > 1 ? `<tr class="total"><td>合計（表示中）</td>${unit === 'day' ? '' : `<td class="n">${tot.n}</td>`}<td class="n">${tot.apps}</td><td class="n">${tot.attend}</td><td class="n">${tot.absent}</td><td class="n">${tot.unknown}</td><td class="n">${tot.papps ? pct(tot.pattend, tot.papps) : '—'}</td><td class="n">${tot.meet}</td><td></td></tr>` : '';
+  const totRow = list.length > 1 ? `<tr class="total"><td>合計（表示中）</td>${unit === 'day' ? '<td></td>' : `<td class="n">${tot.n}</td>`}<td class="n">${tot.apps}</td><td class="n">${tot.attend}</td><td class="n">${tot.absent}</td><td class="n">${tot.unknown}</td><td class="n">${tot.papps ? pct(tot.pattend, tot.papps) : '—'}</td><td class="n">${tot.meet}</td><td></td></tr>` : '';
   const unitName = { month: '月別', week: '週別', day: '日別' }[unit];
   const seg = (items, cur, act) => `<div class="tools">${items.map(([k, l]) => `<button type="button" class="btn ${cur === k ? 'on' : ''}" data-act="${act}" data-k="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
   return `<div class="wrap">
@@ -524,7 +526,7 @@ function viewSeminar() {
     <section class="sec" style="padding-bottom:6px"><div class="sec-h"><h2>${unitName}の参加者数・不参加数</h2>
       <p>${unit === 'week' ? '週は月曜〜日曜で区切っています。' : unit === 'day' ? '同じ日に複数の回があるときは、まとめて1行にしています。' : ''}参加率は開催済みの回だけで計算しています。</p>
       <div class="legend" style="margin-top:8px"><span><i class="b-att"></i>参加</span><span><i class="b-abs"></i>不参加</span><span><i class="b-unk"></i>未確認（参加有無が空欄）</span></div></div>
-      <div class="scroll"><table><thead><tr><th>${unit === 'month' ? '月' : unit === 'week' ? '週' : '開催日'}</th>${unit === 'day' ? '' : '<th class="n">回数</th>'}<th class="n">申込</th><th class="n">参加</th><th class="n">不参加</th><th class="n">未確認</th><th class="n">参加率</th><th class="n">商談設定済</th><th>内訳</th></tr></thead><tbody>${rows}${totRow}</tbody></table></div></section>
+      <div class="scroll"><table><thead><tr><th>${unit === 'month' ? '月' : unit === 'week' ? '週' : '開催日'}</th>${unit === 'day' ? '<th>参加者</th>' : '<th class="n">回数</th>'}<th class="n">申込</th><th class="n">参加</th><th class="n">不参加</th><th class="n">未確認</th><th class="n">参加率</th><th class="n">商談設定済</th><th>内訳</th></tr></thead><tbody>${rows}${totRow}</tbody></table></div></section>
   </div>`;
 }
 
