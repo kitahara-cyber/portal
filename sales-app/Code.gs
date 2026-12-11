@@ -482,12 +482,13 @@ function follow_(email, req) {
   });
 }
 
-/* ---------- 活動入力の受け皿：今月の終わりまで「日付 × 担当者」の行がなければ足す ----------
+/* ---------- 活動入力の受け皿：1年先の月末まで「日付 × 担当者」の行がなければ足す ----------
  * 最後の日付の行と同じ並び（担当者）で、通電率・獲得率は同じ数式、書式は最後の行をまねる。
  * 日付のない行（手で入れたもの）はそのまま残し、その下に足す。今日の数字を保存するとき・毎朝の通知のときに動く */
+const ACT_AHEAD_MONTHS = 12;   // 何か月先の月末まで行を用意しておくか（1年分。シートは分けずに同じシートに続ける）
 function ensureActRows_(until) {
   const t = table_(SH.act, '日付'), sh = t.sh, width = t.v[t.head].length;
-  until = until || (function () { const d = new Date(today_() + 'T00:00:00+09:00'); return Utilities.formatDate(new Date(d.getFullYear(), d.getMonth() + 1, 0), TZ, 'yyyy-MM-dd'); })();
+  until = until || (function () { const d = new Date(today_() + 'T00:00:00+09:00'); return Utilities.formatDate(new Date(d.getFullYear(), d.getMonth() + ACT_AHEAD_MONTHS + 1, 0), TZ, 'yyyy-MM-dd'); })();
   let lastIso = '', lastRow = 0;
   t.v.forEach((r, i) => { if (i <= t.head) return; const iso = isoOf_(t.get(r, '日付')); if (iso && iso >= lastIso) { lastIso = iso; lastRow = i + 1; } });
   if (!lastIso || lastIso >= until) return 0;
@@ -508,7 +509,7 @@ function ensureActRows_(until) {
   sh.getRange(lastRow, 1, 1, width).copyFormatToRange(sh, 1, width, start, start + rows.length - 1);
   return rows.length;
 }
-/** エディタから手で動かす用：今月の終わりまで活動入力の行を作る */
+/** エディタから手で動かす用：1年先の月末まで活動入力の行を作る */
 function setupActRows() { return lock_(() => ensureActRows_()); }
 
 /* ---------- 書き込み：活動入力（今日・自分の行。数式の列には触らない） ---------- */
@@ -518,7 +519,7 @@ function activity_(email, req) {
   if (!me.name) throw new Error('誰の数字かが決まっていません');
   const today = today_();
   return lock_(() => {
-    ensureActRows_();   // 今月の受け皿がなければ作る
+    ensureActRows_();   // 1年先までの受け皿がなければ作る
     const t = table_(SH.act, '日付');
     let row = 0;
     t.v.forEach((r, i) => { if (i > t.head && isoOf_(t.get(r, '日付')) === today && staff_(t.get(r, '担当者')) === me.name) row = i + 1; });
@@ -738,7 +739,7 @@ const NOTIFY_RANK = { A: 0, B: 1, C: 2, 長期: 3, ネタ: 4, 未設定: 5 };
 function boardUrl_() { const u = props_().getProperty('BOARD_URL'); if (u) return u; try { return ScriptApp.getService().getUrl(); } catch (e) { return ''; } }
 function dailyNotify() {
   const today = today_(), w = Number(Utilities.formatDate(new Date(), TZ, 'u'));
-  try { lock_(() => ensureActRows_()); } catch (e) { console.warn('actRows ' + e); }   // 活動入力の今月の行（土日も）
+  try { lock_(() => ensureActRows_()); } catch (e) { console.warn('actRows ' + e); }   // 活動入力の1年先までの行（土日も）
   if (w >= 6) return;                                   // 土日は送らない
   const email = Session.getEffectiveUser().getEmail(), D = load_(email), next = addBiz_(today, 1);
   let ids = {}; try { ids = JSON.parse(props_().getProperty('SLACK_IDS') || '{}'); } catch (e) {}
