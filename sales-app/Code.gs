@@ -51,12 +51,19 @@ function appCode_() {
   return code;
 }
 function doGet(e) {
+  // Google の同意画面で一部の許可（外部サービスへの接続など）を外した人には、足りない許可だけをもう一度たずねる
+  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
   const p = (e && e.parameter) || {};
   const boot = { url: ScriptApp.getService().getUrl(), email: Session.getActiveUser().getEmail() || '', view: String(p.v || '').replace(/[^a-z]/g, '') };
   try { if (/\/exec$/.test(boot.url) && props_().getProperty('BOARD_URL') !== boot.url) props_().setProperty('BOARD_URL', boot.url); } catch (e) {}   // 通知に載せるボードの URL
   let code;
   try { code = appCode_(); }
-  catch (err) { return HtmlService.createHtmlOutput('<p style="font:14px sans-serif;padding:24px">' + String(err.message) + '</p>').setTitle(TITLE); }
+  catch (err) {
+    const perm = /権限|permission|authorization/i.test(String(err.message));
+    return HtmlService.createHtmlOutput('<div style="font:14px/1.7 sans-serif;padding:24px;max-width:640px">' + (perm
+      ? '<b>Google の許可が足りません。</b><br>ボードを開き直すと許可の画面が出るので、<b>すべての項目にチェックを入れて</b>「続行」を押してください。<br>画面が出ないときは <a href="https://myaccount.google.com/connections" target="_blank">Google アカウントの「サードパーティ製のアプリとサービス」</a> で「セルコン 見込みボード」のアクセスを削除してから、もう一度開いてください。<p style="color:#888;font-size:12px">' + String(err.message).replace(/</g, '&lt;') + '</p>'
+      : String(err.message).replace(/</g, '&lt;')) + '</div>').setTitle(TITLE);
+  }
   const html = '<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">'
     + '<script>window.__GAS=' + JSON.stringify(boot).replace(/</g, '\\u003c') + ';</script>'
     + '</head><body><div id="gas-loading" style="font:14px sans-serif;padding:24px;color:#555">読み込み中…</div>'
@@ -283,7 +290,7 @@ function load_(email) {
   deals.v.slice(deals.head + 1).forEach((r, i) => {
     const row = deals.head + 2 + i, co = deals.get(r, '社名').trim();
     if (!co) return;
-    const yomi = deals.get(r, 'ヨミ').trim(), nextRaw = deals.get(r, '次回アクション日').replace(/\n/g, ' ').trim(), due = isoOf_(nextRaw, today.slice(0, 4));
+    const yomi = deals.get(r, 'ヨミ').trim(), nextRaw = deals.get(r, '次回アクション日').replace(/\n/g, ' ').trim(), due = isoOf_(nextRaw);   // 年がない日付は今日にいちばん近い年（12月の「1/5」は来年）
     const txt = deals.get(r, '次回アクション内容') + deals.get(r, '理由');
     const set = staff_(deals.get(r, '担当')), owner = set || guessOwner_(co, txt, ownerBy) || '未設定';
     const lg = (byRow[row] || []).filter(l => l.company === co);
