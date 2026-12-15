@@ -66,8 +66,8 @@ data.json の `checks` に注意書きがあれば必ず読む。
 3. ポータルに入れる：
    - ふつうの会社（ポータルの場所が `c/<SIS>/`）：
      `python3 _build/teirei/embed.py c/<SIS>/index.html <パスワード> work/<SIS>/deck.html <定例日 YYYY-MM-DD>`
-   - アクロネット（`acronet/`）・アイクリック（`aiclick/`）は専用ポータルなので埋め込まない。代わりに別ページで公開する（先に `mkdir -p <場所>teirei/<YYYYMMDD>`）：
-     `python3 _build/teirei/lock.py work/<SIS>/deck.html <場所>teirei/<YYYYMMDD>/index.html --password <パスワード> --title "<会社名> 様 定例資料" --eyebrow "MEETING DECK" --standalone --storage-key <保存キー>`
+   - アクロネット（`acronet/`）・アイクリック（`aiclick/`）も、12/15 から全社と同じポータルになった（北原さん）。同じように埋め込む：
+     `python3 _build/teirei/embed.py <場所>index.html <パスワード> work/<SIS>/deck.html <定例日 YYYY-MM-DD>`（場所・パスワードは「顧客」タブ）。埋め込みに失敗したときだけ、これまでどおり `<場所>teirei/<YYYYMMDD>/` に別ページで置く。
 4. 確認：`python3 -c` などで、embed 後のファイルにお客様名の平文が増えていない（暗号化されている）こと、`teirei-data` が平文で残っていないことを確かめる。
 5. `git add -A && git commit -m "定例資料：<会社名> <定例日>" && git pull --rebase && git push`
    コミットの最後に次の2行を付ける：
@@ -96,7 +96,7 @@ data.json の `checks` に注意書きがあれば必ず読む。
 ・定例の前に確認してほしいこと：<数字で気になる点・お客様に出す前に人が決めること（なければ「特になし」）>
 資料に問題がなければ ✅ を、直したい点があればこのスレに返信してください。
 ```
-アクロネット・アイクリックはURLを `https://kitahara-cyber.github.io/portal/<場所>teirei/<YYYYMMDD>/` にする。
+アクロネット・アイクリックのURLは `https://kitahara-cyber.github.io/portal/<場所>#teirei`（別ページに置いたときだけ `<場所>teirei/<YYYYMMDD>/`）。
 3. 担当の SlackユーザーIDが空のとき（遠藤など）は、メンションを北原（U09T80ZAMT3）にする。
 
 ## 6. 記録と後片付け
