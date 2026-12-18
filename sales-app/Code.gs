@@ -92,7 +92,7 @@ function bugCheck() {
     + (users.length ? '\n\n※ 入力ミスなど使い方で出たメッセージ ' + users.length + ' 件は、この報告から外しています（管理ボードの「不具合」で見られます）' : '')
     + '\n\n詳しくはスプシの隠しシート「' + ERR_SHEET + '」か、管理ボードの「不具合」へ' + (url ? '\n' + url + '?v=admin' : '');
   const to = p.getProperty('REPORT_TO') || me, subject = '【見込みボード】不具合の報告 ' + fresh.length + '件' + (ng.length ? '（自動チェック NG ' + ng.length + '）' : '');
-  try { GmailApp.sendEmail(to, subject, body); } catch (e) { console.error("bug mail " + e); }   // GmailApp：ボードがもう持っている許可（MailApp だと全員に許可の画面がもう一度出る)
+  try { GmailApp.sendEmail(to, subject, body); } catch (e) { console.error("bug mail " + e); }   // Gmail で送る（ボードがもう持っている許可。別のメールの仕組みを使うと全員に許可の画面がもう一度出る）
   const hook = p.getProperty('BUG_SLACK_WEBHOOK');
   if (hook) try { UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ text: '🐞 *' + subject + '*\n' + body.slice(0, 3500) }), muteHttpExceptions: true }); } catch (e) {}
   p.setProperty('BUG_REPORTED_AT', now);
