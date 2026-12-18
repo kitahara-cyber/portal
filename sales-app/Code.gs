@@ -106,6 +106,11 @@ function setupBugCheck() {
   Logger.log('1 時間ごとにバグチェックをして、新しいエラーがあれば ' + (props_().getProperty('REPORT_TO') || Session.getEffectiveUser().getEmail()) + ' にメールします');
   Logger.log(JSON.stringify(bugCheck()));
 }
+/** エディタから：テスト用のエラーを 1 件記録して、報告メールが届くか確かめる */
+function testBugReport() {
+  logError_(Session.getEffectiveUser().getEmail(), 'check:テスト', new Error('バグチェックのテストです（これは本物のエラーではありません）'));
+  Logger.log(JSON.stringify(bugCheck()));
+}
 /** 管理ボードに出す：直近 7 日のエラー */
 function recentErrors_() {
   try {
