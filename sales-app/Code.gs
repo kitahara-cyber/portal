@@ -33,6 +33,88 @@ const RANK_DAYS = { A: 3, B: 7, C: 14, 長期: 30, ネタ: 30, 未設定: 7 };
 const CS_SHEET_DEFAULT = '1GKcj5qfLoaUlhqxEMEicIxhPbCPCyLkUCJkELnK6wkg';   // タスク管理表（_board_db）
 const CS_URL_DEFAULT = 'https://script.google.com/a/macros/writeup.co.jp/s/AKfycbzZpVgr8E8UaEIqSPqhRcq4Z0fZAKDgvzmQwnvI4UHF0oV2eRukxqsBp-6pIt3BFRgr/exec';
 
+/* ---------- バグチェック：エラーを記録して、管理者に知らせる ----------
+ * どこで起きても隠しシート「_sales_errors」に 1 行ずつ残す（画面を開く・サーバーの処理・画面の中の JavaScript・読み込みが遅い）。
+ * 1 時間ごとの bugCheck（setupBugCheck で入れる）が、主な部分を自分で試し（GitHub の画面・スプシ・データの読み込み・活動入力の今日の行）、
+ * 前回から新しいエラーがあれば、トリガーを入れた人（REPORT_TO があればそのアドレス）にメールする。BUG_SLACK_WEBHOOK があれば Slack にも送る。 */
+const ERR_SHEET = '_sales_errors';
+const SLOW_MS = 25000;
+// 入力ミスなど、使い方で起きるもの（報告では分けて出す）
+const USER_MSG_RE = /誰の数字かが決まっていません|さんの行がありません|送り先がありません|ひな形が見つかりません|種類が違います|「他のアドレスからメールを送信」に登録されていません|行が動いた|行が動いています|ほかの人が|別の人が/;
+function errSheet_() {
+  let sh = ss_().getSheetByName(ERR_SHEET);
+  if (!sh) { sh = ss_().insertSheet(ERR_SHEET); sh.appendRow(['日時', '人', '場所', '内容', '詳細', '種類', '画面・ブラウザ']); sh.hideSheet(); }
+  return sh;
+}
+function logError_(email, where, err, extra) {
+  try {
+    extra = extra || {};
+    const msg = String(err && err.message || err || '').slice(0, 500), stack = String(err && err.stack || '').slice(0, 1500);
+    errSheet_().appendRow([Utilities.formatDate(new Date(), TZ, 'yyyy/MM/dd HH:mm:ss'), email || '', where, msg, stack, extra.level || 'error', String(extra.view || '').slice(0, 300)]);
+  } catch (e) { console.error('logError_ ' + e + ' / ' + where + ' / ' + (err && err.message)); }
+}
+/** 画面から届いたエラー（JavaScript のエラー・読み込めない・遅い）。同じ人の同じエラーは数分に 1 回だけ */
+function clientError_(email, req) {
+  const c = CacheService.getScriptCache(), msg = String(req.message || '').slice(0, 500), kind = String(req.kind || 'js').slice(0, 30);
+  const key = 'cerr:' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, email + kind + msg)).slice(0, 20);
+  if (c.get(key)) return { ok: true, skipped: true };
+  if ((kind === 'load' || kind === 'api') && c.get('apierr:' + email) === msg.replace(/^Error: /, '').slice(0, 200)) return { ok: true, skipped: true };   // サーバー側でもう記録したもの
+  c.put(key, '1', 300);
+  logError_(email, 'screen:' + kind, { message: msg, stack: String(req.stack || '') }, { level: kind === 'slow' ? 'warn' : 'error', view: [req.view, req.ua].filter(Boolean).join(' / ') });
+  return { ok: true };
+}
+/** 1 時間ごと：自分で主な部分を試して、新しいエラーがあれば知らせる */
+function bugCheck() {
+  const p = props_(), me = Session.getEffectiveUser().getEmail(), checks = [];
+  let prevNg = []; try { prevNg = JSON.parse(p.getProperty('BUG_CHECK_NG') || '[]'); } catch (e) {}
+  // 自動チェックの NG は、NG になったときに 1 回だけ記録する（直るまで毎時間メールが来ないように）
+  const tryIt = (name, fn) => { const t0 = Date.now(); try { const r = fn(); checks.push({ name: name, ok: true, ms: Date.now() - t0, note: r || '' }); } catch (e) { checks.push({ name: name, ok: false, ms: Date.now() - t0, note: String(e.message || e) }); if (prevNg.indexOf(name) < 0) logError_(me, 'check:' + name, e); } };
+  tryIt('画面のプログラム（GitHub）', () => { const r = UrlFetchApp.fetch(APP_JS, { muteHttpExceptions: true }); if (r.getResponseCode() !== 200) throw new Error('HTTP ' + r.getResponseCode()); });
+  tryIt('スプシのシート', () => { const miss = [SH.deals, SH.seminar, SH.act, TPL_SHEET].filter(n => !ss_().getSheetByName(n)); if (miss.length) throw new Error('見つからないシート：' + miss.join('、')); });
+  tryIt('データの読み込み', () => { const t0 = Date.now(), D = load_(me), ms = Date.now() - t0; if (!D || !D.deals) throw new Error('案件が読めません'); if (ms > SLOW_MS) throw new Error('読み込みに ' + Math.round(ms / 1000) + ' 秒かかりました（' + D.deals.length + '件）'); return D.deals.length + '件'; });
+  tryIt('活動入力の今日の行', () => { const t = table_(SH.act, '日付'), td = today_(); if (!t.v.some((r, i) => i > t.head && isoOf_(t.get(r, '日付')) === td)) throw new Error('今日（' + td + '）の行がありません'); });
+  // 前回の報告から後に記録されたエラー
+  const last = p.getProperty('BUG_REPORTED_AT') || '', sh = errSheet_(), v = sh.getDataRange().getDisplayValues().slice(1);
+  const fresh = v.filter(r => r[0] > last && r[5] !== 'user'), users = v.filter(r => r[0] > last && r[5] === 'user');
+  const now = Utilities.formatDate(new Date(), TZ, 'yyyy/MM/dd HH:mm:ss');
+  const ngNow = checks.filter(c => !c.ok).map(c => c.name), healed = prevNg.filter(n => ngNow.indexOf(n) < 0);
+  p.setProperty('BUG_CHECK_AT', now); p.setProperty('BUG_CHECK_NG', JSON.stringify(ngNow));
+  if (healed.length) logError_(me, 'check:直りました', new Error(healed.join('、') + ' が直りました'), { level: 'warn' });
+  if (!fresh.length) { if (users.length) p.setProperty('BUG_REPORTED_AT', now); return { sent: false, checks: checks }; }
+  const groups = {};
+  fresh.forEach(r => { const k = r[2] + '｜' + r[3].slice(0, 80); const g = groups[k] = groups[k] || { where: r[2], msg: r[3], n: 0, who: {}, first: r[0], last: r[0], level: r[5], view: r[6] }; g.n++; g.who[r[1] || '不明'] = 1; g.last = r[0]; });
+  const list = Object.values(groups).sort((a, b) => b.n - a.n);
+  const label = w => w.replace(/^doGet:/, 'ボードを開く：').replace(/^api:/, 'サーバー：').replace(/^screen:/, '画面：').replace(/^check:/, '自動チェック：');
+  const lines = list.map(g => '・' + label(g.where) + '（' + g.n + '回・' + Object.keys(g.who).map(e => e.split('@')[0]).join('、') + '・' + g.first.slice(5, 16) + (g.n > 1 ? '〜' + g.last.slice(11, 16) : '') + '）\n　' + g.msg.slice(0, 160) + (g.view ? '\n　画面：' + g.view.slice(0, 120) : ''));
+  const ng = checks.filter(c => !c.ok), url = boardUrl_();
+  const body = '見込みボードで、前回の報告から ' + fresh.length + ' 件のエラーがありました（' + list.length + ' 種類）。\n\n' + lines.join('\n\n')
+    + '\n\n— 自動チェック（' + now.slice(5, 16) + '）—\n' + checks.map(c => (c.ok ? '✅ ' : '❌ ') + c.name + '（' + (c.ms / 1000).toFixed(1) + '秒）' + (c.note ? '：' + c.note : '')).join('\n')
+    + (users.length ? '\n\n※ 入力ミスなど使い方で出たメッセージ ' + users.length + ' 件は、この報告から外しています（管理ボードの「不具合」で見られます）' : '')
+    + '\n\n詳しくはスプシの隠しシート「' + ERR_SHEET + '」か、管理ボードの「不具合」へ' + (url ? '\n' + url + '?v=admin' : '');
+  const to = p.getProperty('REPORT_TO') || me, subject = '【見込みボード】不具合の報告 ' + fresh.length + '件' + (ng.length ? '（自動チェック NG ' + ng.length + '）' : '');
+  try { GmailApp.sendEmail(to, subject, body); } catch (e) { console.error("bug mail " + e); }   // GmailApp：ボードがもう持っている許可（MailApp だと全員に許可の画面がもう一度出る)
+  const hook = p.getProperty('BUG_SLACK_WEBHOOK');
+  if (hook) try { UrlFetchApp.fetch(hook, { method: 'post', contentType: 'application/json', payload: JSON.stringify({ text: '🐞 *' + subject + '*\n' + body.slice(0, 3500) }), muteHttpExceptions: true }); } catch (e) {}
+  p.setProperty('BUG_REPORTED_AT', now);
+  return { sent: true, to: to, count: fresh.length, checks: checks };
+}
+/** エディタから 1 回だけ：1 時間ごとの bugCheck を入れる（入れた人にメールが届く） */
+function setupBugCheck() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'bugCheck').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('bugCheck').timeBased().everyHours(1).create();
+  errSheet_();
+  Logger.log('1 時間ごとにバグチェックをして、新しいエラーがあれば ' + (props_().getProperty('REPORT_TO') || Session.getEffectiveUser().getEmail()) + ' にメールします');
+  Logger.log(JSON.stringify(bugCheck()));
+}
+/** 管理ボードに出す：直近 7 日のエラー */
+function recentErrors_() {
+  try {
+    const sh = ss_().getSheetByName(ERR_SHEET); if (!sh) return [];
+    const from = Utilities.formatDate(new Date(Date.now() - 7 * 864e5), TZ, 'yyyy/MM/dd');
+    return sh.getDataRange().getDisplayValues().slice(1).filter(r => r[0] >= from).slice(-80).reverse().map(r => ({ at: r[0], who: r[1], where: r[2], msg: r[3], level: r[5], view: r[6] }));
+  } catch (e) { return []; }
+}
+
 /* ---------- 画面 ---------- */
 function appCode_() {
   const cache = CacheService.getScriptCache();
@@ -41,13 +123,22 @@ function appCode_() {
     const parts = cache.getAll(Array.from({length: n}, (_, i) => 'app_' + i));
     if (Object.keys(parts).length === n) return Array.from({length: n}, (_, i) => parts['app_' + i]).join('');
   }
-  const res = UrlFetchApp.fetch(APP_JS, {muteHttpExceptions: true});
-  if (res.getResponseCode() !== 200) throw new Error('画面のプログラムを読み込めませんでした（' + res.getResponseCode() + '）');
-  const code = res.getContentText('UTF-8'), size = 30000, chunks = {};
+  let res, why = '';
+  try { res = UrlFetchApp.fetch(APP_JS, {muteHttpExceptions: true}); if (res.getResponseCode() !== 200) why = 'HTTP ' + res.getResponseCode(); }
+  catch (e) { why = String(e.message || e); }
+  if (why) {
+    // GitHub から読めないときは、6 時間とっておいた前回の画面を使う（開かないのを防ぐ）
+    const sn = Number(cache.get('appS_n') || 0), sp = sn ? cache.getAll(Array.from({length: sn}, (_, i) => 'appS_' + i)) : {};
+    logError_('', 'doGet:画面の読み込み', new Error('画面のプログラムを GitHub から読めませんでした（' + why + '）' + (sn && Object.keys(sp).length === sn ? '。前回の画面で開きました' : '')));
+    if (sn && Object.keys(sp).length === sn) return Array.from({length: sn}, (_, i) => sp['appS_' + i]).join('');
+    throw new Error('画面のプログラムを読み込めませんでした（' + why + '）');
+  }
+  const code = res.getContentText('UTF-8'), size = 30000, chunks = {}, stale = {};
   let k = 0;
-  for (let i = 0; i < code.length; i += size) chunks['app_' + (k++)] = code.slice(i, i + size);
-  chunks['app_n'] = String(k);
+  for (let i = 0; i < code.length; i += size) { stale['appS_' + k] = chunks['app_' + k] = code.slice(i, i + size); k++; }
+  chunks['app_n'] = stale['appS_n'] = String(k);
   cache.putAll(chunks, 600);
+  try { cache.putAll(stale, 21600); } catch (e) {}
   return code;
 }
 function doGet(e) {
@@ -59,6 +150,7 @@ function doGet(e) {
   let code;
   try { code = appCode_(); }
   catch (err) {
+    logError_(boot.email, 'doGet:画面を開く', err, { view: boot.view });
     const perm = /権限|permission|authorization/i.test(String(err.message));
     return HtmlService.createHtmlOutput('<div style="font:14px/1.7 sans-serif;padding:24px;max-width:640px">' + (perm
       ? '<b>Google の許可が足りません。</b><br>ボードを開き直すと許可の画面が出るので、<b>すべての項目にチェックを入れて</b>「続行」を押してください。<br>画面が出ないときは <a href="https://myaccount.google.com/connections" target="_blank">Google アカウントの「サードパーティ製のアプリとサービス」</a> で「セルコン 見込みボード」のアクセスを削除してから、もう一度開いてください。<p style="color:#888;font-size:12px">' + String(err.message).replace(/</g, '&lt;') + '</p>'
@@ -76,6 +168,19 @@ function refreshApp() { CacheService.getScriptCache().remove('app_n'); appCode_(
 function api(req) {
   req = req || {};
   const email = (Session.getActiveUser().getEmail() || '').toLowerCase();
+  if (req.op === 'clientError') return clientError_(email, req);
+  const t0 = Date.now();
+  try {
+    const out = apiRun_(req, email);
+    if (req.op === 'all' && Date.now() - t0 > SLOW_MS) logError_(email, 'api:all（遅い）', new Error('読み込みに ' + Math.round((Date.now() - t0) / 1000) + ' 秒かかりました'), { level: 'warn' });
+    return out;
+  } catch (err) {
+    logError_(email, 'api:' + (req.op || '?'), err, { level: USER_MSG_RE.test(String(err && err.message)) ? 'user' : 'error' });
+    try { CacheService.getScriptCache().put('apierr:' + email, String(err && err.message || err).slice(0, 200), 180); } catch (e) {}
+    throw err;
+  }
+}
+function apiRun_(req, email) {
   if (!email) throw new Error('signin_required');
   switch (req.op) {
     case 'all':      return load_(email);
@@ -286,6 +391,7 @@ function load_(email) {
   logs.forEach(l => { if (l.row) (byRow[l.row] = byRow[l.row] || []).push(l); });
   const out = { today: today, me: me, members: members_().map(m => m.name), deals: [], ownerCol: '担当' in deals.col };
   if (me.admin) { try { out.appUrl = ScriptApp.getService().getUrl(); } catch (e) {} }
+  if (me.admin) { out.errors = recentErrors_(); out.bugCheckAt = props_().getProperty('BUG_CHECK_AT') || ''; }
   { const T = templates_(); out.templates = T.list; out.tplUrls = T.urls; out.tplUrl = T.url; }
   deals.v.slice(deals.head + 1).forEach((r, i) => {
     const row = deals.head + 2 + i, co = deals.get(r, '社名').trim();

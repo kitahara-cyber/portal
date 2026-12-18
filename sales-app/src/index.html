@@ -136,10 +136,26 @@ function api(req) {
     google.script.run.withSuccessHandler(ok).withFailureHandler(ng).api(req);
   });
 }
+// ───── バグチェック：画面で起きたエラー・読み込めない・遅いをサーバーに知らせる（管理者にまとめて報告される） ─────
+const BUG = { sent: {}, n: 0 };
+function reportBug(kind, err, extra) {
+  try {
+    const msg = String(err && err.message || err || '').slice(0, 500), key = kind + msg;
+    if (BUG.sent[key] || BUG.n >= 15 || !(window.google && google.script && google.script.run)) return;
+    BUG.sent[key] = 1; BUG.n++;
+    google.script.run.withSuccessHandler(() => {}).withFailureHandler(() => {}).api({ op: 'clientError', kind, message: msg, stack: String(err && err.stack || '').slice(0, 1500),
+      view: (S.view || '') + (extra ? ' ' + extra : ''), ua: navigator.userAgent.slice(0, 160) });
+  } catch (e) {}
+}
+window.addEventListener('error', e => reportBug('js', e.error || e.message, (e.filename || '').split('/').pop() + ':' + (e.lineno || '')));
+window.addEventListener('unhandledrejection', e => reportBug('js', e.reason));
 async function reload(quiet) {
   if (!quiet) { S.loading = true; render(); }
-  try { DATA = await api({ op: 'all' }); TODAY = DATA.today; S.error = ''; }
-  catch (e) { S.error = String(e && e.message || e); }
+  const t0 = Date.now(), slow = !DATA ? setTimeout(() => { if (!DATA) { S.slow = true; render(); reportBug('slow', '最初の読み込みが 25 秒たっても終わりません'); } }, 25000) : 0;
+  try { DATA = await api({ op: 'all' }); TODAY = DATA.today; S.error = ''; S.slow = false; }
+  catch (e) { S.error = String(e && e.message || e); reportBug('load', e, quiet ? '再読み込み' : '最初の読み込み'); }
+  clearTimeout(slow);
+  if (!quiet && Date.now() - t0 > 25000 && DATA) reportBug('slow', '読み込みに ' + Math.round((Date.now() - t0) / 1000) + ' 秒かかりました');
   S.loading = false; render();
 }
 /** ドライブの議事録・Gmailの返信を取り込む（画面を開いたあと裏で。force は「今すぐ取り込む」） */
@@ -754,6 +770,17 @@ function viewBoss() {
       ${stalled.map(d => dealRow(d, `商談 ${md(d.date)}（${daysSince(d.date)}日前）${dueState(d) === 'over' ? ' ・ <span class="red">期限切れ</span>' : dueState(d) === 'blank' ? ' ・ <span class="amber">未記入</span>' : ''}`)).join('') || '<div class="empty">ありません</div>'}</section>
   </div>`;
 }
+// 不具合（直近 7 日）。サーバー・画面のエラーと自動チェックの結果。1 時間ごとに新しいものだけメールで届く
+function bugCard() {
+  const l = DATA.errors || [], real = l.filter(e => e.level !== 'user'), w = x => x.replace(/^doGet:/, 'ボードを開く：').replace(/^api:/, 'サーバー：').replace(/^screen:/, '画面：').replace(/^check:/, '自動チェック：');
+  const lv = e => e.level === 'user' ? '<span class="small">使い方</span>' : e.level === 'warn' ? '<span class="amber small">遅い</span>' : '<span class="red small">エラー</span>';
+  return `<section class="sec"><div class="sec-h"><h2>不具合（直近7日）${real.length ? ` <span class="red">${real.length}件</span>` : ''}</h2>
+      <p>ボードを開けない・保存できない・画面のエラー・読み込みが遅いを自動で記録しています。1時間ごとの自動チェック${DATA.bugCheckAt ? `（最終 ${esc(DATA.bugCheckAt.slice(5, 16))}）` : '（まだ動いていません）'}で、新しいものがあればメールで知らせます。</p></div>
+    ${l.length ? `<div class="scroll"><table style="table-layout:fixed;width:100%"><colgroup><col style="width:13%"><col style="width:13%"><col style="width:20%"><col style="width:46%"><col style="width:8%"></colgroup>
+      <thead><tr><th>日時</th><th>人</th><th>場所</th><th>内容</th><th>種類</th></tr></thead><tbody>
+      ${l.slice(0, 40).map(e => `<tr><td class="small">${esc(e.at.slice(5, 16))}</td><td class="small">${esc((e.who || '').split('@')[0])}</td><td class="small">${esc(w(e.where))}</td><td class="small" title="${esc(e.view)}" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(e.msg)}</td><td>${lv(e)}</td></tr>`).join('')}
+      </tbody></table></div>` : '<div class="empty">この7日間、エラーはありません</div>'}</section>`;
+}
 function viewAdmin() {
   const head = DATA.monthlyHead, cur = DATA.monthly[TODAY.slice(0, 7)] || [];
   const mv = k => cur[head.indexOf(k)] || '—';
@@ -776,6 +803,7 @@ function viewAdmin() {
     </div>
     <section class="sec"><div class="sec-h"><h2>セルコンの数字</h2><p>着地見込み・受注とヨミ・担当別・止まっている案件は「${BOSS.label}」にまとめました。</p></div><div class="tools" style="margin:0 18px 16px"><button type="button" class="btn p" data-act="nav" data-v="boss">${BOSS.label}を開く</button></div></section>
     ${membersCard()}
+    ${bugCard()}
     ${DATA.cs && DATA.cs.overdueList && DATA.cs.overdueList.length ? `<section class="sec"><div class="sec-h"><h2>CS：期限切れのタスク（古い順）</h2></div>${DATA.cs.overdueList.map(t => `<div class="row"><div class="grow"><b>${esc(t.title)}</b></div><span class="small">${esc(t.who || '担当なし')} ・ <span class="red">${md(t.due)}</span></span></div>`).join('')}</section>` : ''}
     ${Object.keys(DATA.fails).length ? `<section class="sec alert"><div class="sec-h"><h2>スプシのメール自動送信で失敗が出ています</h2><p>申込フォームの自動メールの欄に「送信失敗」が入っている件数です。</p></div>
       ${Object.entries(DATA.fails).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<div class="row"><div class="grow"><b>${esc(k)}</b></div><span class="red">${n}件</span></div>`).join('')}</section>` : ''}
@@ -859,9 +887,16 @@ function namePicker() {
 }
 
 function render() {
+  try { renderMain(); }
+  catch (e) {
+    reportBug('render', e, S.view);
+    $('app').innerHTML = `<main style="padding:40px"><h1>画面を表示できませんでした</h1><p class="na">管理者に自動で知らせました。「もう一度」を押すか、ページを読み込み直してください。</p><p class="small">${esc(String(e && e.message || e))}</p><button type="button" class="btn p" data-act="reload">もう一度</button> <button type="button" class="btn" data-act="nav" data-v="today">今日やることへ</button></main>`;
+  }
+}
+function renderMain() {
   const app = $('app');
-  if (S.loading && !DATA) { app.innerHTML = '<main style="padding:40px" class="na">スプシを読み込んでいます…</main>'; return; }
-  if (S.error && !DATA) { app.innerHTML = `<main style="padding:40px"><h1>読み込めませんでした</h1><p class="na">${esc(S.error)}</p><button type="button" class="btn p" data-act="reload">もう一度</button></main>`; return; }
+  if (S.loading && !DATA) { app.innerHTML = `<main style="padding:40px" class="na">スプシを読み込んでいます…${S.slow ? '<p class="small amber">いつもより時間がかかっています。もう少し待っても変わらなければ、ページを読み込み直してください（管理者に自動で知らせました）。</p>' : ''}</main>`; return; }
+  if (S.error && !DATA) { app.innerHTML = `<main style="padding:40px"><h1>読み込めませんでした</h1><p class="na">${esc(S.error)}</p><p class="small">管理者に自動で知らせました。少し待って「もう一度」を押してください。</p><button type="button" class="btn p" data-act="reload">もう一度</button></main>`; return; }
   if (!me().name && !me().admin && !isBoss()) { app.innerHTML = namePicker(); return; }
   if (me().admin && S.viewAs === null && !me().name) { S.viewAs = ''; if (S.view === 'today' && !(window.__GAS && window.__GAS.view)) S.view = isBoss() ? 'boss' : 'admin'; }
   if (S.view === 'admin' && !me().admin) S.view = canBoss() ? 'boss' : 'today';
